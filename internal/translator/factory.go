@@ -10,7 +10,7 @@ type ServiceType string
 
 const (
 	ServiceTypeDeepLX ServiceType = "deeplx" // DeepLX 服务
-	ServiceTypeBaidu  ServiceType = "baidu"  // 百度翻译（预留）
+	ServiceTypeBaidu  ServiceType = "baidu"  // 百度翻译
 	ServiceTypeYoudao ServiceType = "youdao" // 有道翻译（预留）
 	ServiceTypeGoogle ServiceType = "google" // 谷歌翻译（预留）
 	ServiceTypeCustom ServiceType = "custom" // 自定义服务（预留）
@@ -106,7 +106,7 @@ func (f *TranslationServiceFactory) GetSupportedServices() []ServiceType {
 func (f *TranslationServiceFactory) GetServiceInfo(serviceType ServiceType) string {
 	info := map[ServiceType]string{
 		ServiceTypeDeepLX: "DeepLX - 由 LLM 驱动的高质量翻译服务，兼容 DeepL API",
-		ServiceTypeBaidu:  "百度翻译 - 国内主流翻译服务（即将支持）",
+		ServiceTypeBaidu:  "百度翻译 - 百度机器翻译 API",
 		ServiceTypeYoudao: "有道翻译 - 网易旗下翻译服务（即将支持）",
 		ServiceTypeGoogle: "谷歌翻译 - Google 官方翻译服务（即将支持）",
 		ServiceTypeCustom: "自定义服务 - 支持自定义翻译接口（即将支持）",
