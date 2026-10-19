@@ -39,7 +39,7 @@ type TranslationServiceConfig struct {
 	Baidu   BaiduConfig
 }
 
-// BaiduConfig contains provider-specific settings for Baidu Machine Translation.
+// BaiduConfig 包含百度机器翻译的提供商特定设置。
 type BaiduConfig struct {
 	AppID       string
 	SecretKey   string

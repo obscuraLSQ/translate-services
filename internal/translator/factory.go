@@ -46,8 +46,11 @@ func (f *TranslationServiceFactory) CreateService(
 		if config.Baidu.AccessToken == "" && (config.Baidu.AppID == "" || config.Baidu.SecretKey == "") {
 			return nil, fmt.Errorf("百度翻译需要 access token 或 app id/secret key")
 		}
-		// 预留：将来实现百度翻译
-		return nil, fmt.Errorf("百度翻译服务尚未实现，敬请期待喵～")
+		service, err := NewBaiduTranslator(config.Baidu)
+		if err != nil {
+			return nil, fmt.Errorf("创建百度翻译服务失败: %w", err)
+		}
+		return service, nil
 
 	case string(ServiceTypeYoudao):
 		// 预留：将来实现有道翻译
@@ -93,8 +96,7 @@ func (f *TranslationServiceFactory) CreateServiceSimple(
 func (f *TranslationServiceFactory) GetSupportedServices() []ServiceType {
 	return []ServiceType{
 		ServiceTypeDeepLX,
-		// 以下服务预留，将来可以添加
-		// ServiceTypeBaidu,
+		ServiceTypeBaidu,
 		// ServiceTypeYoudao,
 		// ServiceTypeGoogle,
 	}

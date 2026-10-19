@@ -5,7 +5,7 @@
 ## 特性
 
 - **协议兼容**：复刻 Google Translate 请求/响应格式，可被常见浏览器插件或脚本直接调用。
-- **多提供商抽象**：通过 `internal/translator` 提供可插拔的翻译后端，目前内置 DeepLX，百度配置结构已预留。
+- **多提供商抽象**：通过 `internal/translator` 提供可插拔的翻译后端，目前内置 DeepLX 和百度翻译。
 - **稳健服务**：支持请求日志、超时、Body 限流、优雅停机与健康检查。
 - **监控可观测**：内建 `/metrics`，以 Prometheus 形式导出关键指标。
 
@@ -37,7 +37,7 @@ go run ./cmd/...   # 当前仓库直接执行: go run .
 port: "8080"            # 服务监听端口，亦可用环境变量 PORT 覆盖
 debug: false            # 控制日志级别
 translation:
-  service_type: deeplx  # 当前已实现 deeplx；baidu 配置结构已预留
+  service_type: deeplx  # 可选 deeplx 或 baidu
   api_key: "xxx"        # 必填，DeepLX 访问密钥
   base_url: ""          # 可选，自定义 DeepLX/代理地址
   baidu:                 # service_type=baidu 时使用
@@ -55,6 +55,10 @@ translation:
 | `TRANSLATION_SERVICE` / `DEEPLX_SERVICE` | 指定翻译后端类型 |
 | `TRANSLATION_API_KEY` / `DEEPLX_API_KEY` | 配置 API Key |
 | `TRANSLATION_BASE_URL` / `DEEPLX_BASE_URL` | 覆盖翻译后端地址 |
+| `BAIDU_APP_ID` | 百度 AppID |
+| `BAIDU_SECRET_KEY` | 百度 SecretKey |
+| `BAIDU_ACCESS_TOKEN` | 百度 access token（可选，未提供时自动获取） |
+| `BAIDU_BASE_URL` | 百度 API 基础地址 |
 
 ## API 参考
 
