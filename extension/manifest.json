@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "Translate Services 网页翻译",
+  "version": "0.1.0",
+  "description": "使用自建 Translate Services 后端直接翻译网页文本。",
+  "permissions": ["storage", "activeTab"],
+  "host_permissions": ["http://*/*", "https://*/*"],
+  "background": {
+    "service_worker": "service-worker.js"
+  },
+  "action": {
+    "default_title": "翻译当前页面",
+    "default_popup": "popup/popup.html"
+  },
+  "options_page": "options/options.html",
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content/page-translator.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

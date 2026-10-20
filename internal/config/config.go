@@ -12,7 +12,10 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const defaultConfigPath = "config.yaml"
+const (
+	defaultConfigPath = "config.yaml"
+	exampleConfigPath = "config.example.yaml"
+)
 
 const defaultCacheTTL = 72 * time.Hour
 
@@ -232,17 +235,24 @@ func defaultConfig() *Config {
 
 // loadFromFile 从文件加载配置，参数: 目标配置指针，返回: 读取或解析时的错误
 func loadFromFile(cfg *Config) error {
-	path := strings.TrimSpace(os.Getenv("CONFIG_FILE"))
+	configuredPath := strings.TrimSpace(os.Getenv("CONFIG_FILE"))
+	path := configuredPath
 	if path == "" {
 		path = defaultConfigPath
 	}
 
 	data, err := os.ReadFile(path)
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
+		if errors.Is(err, fs.ErrNotExist) && configuredPath == "" {
+			// 未指定 CONFIG_FILE 时，临时使用示例配置，便于开箱启动。
+			data, err = os.ReadFile(exampleConfigPath)
 		}
-		return fmt.Errorf("读取配置文件失败: %w", err)
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			return fmt.Errorf("读取配置文件失败: %w", err)
+		}
 	}
 
 	if err := yaml.Unmarshal(data, cfg); err != nil {

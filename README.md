@@ -47,6 +47,8 @@ translation:
     base_url: "https://fanyi-api.baidu.com"
 ```
 
+百度通用文本翻译在单个服务进程内串行请求，间隔至少 1 秒；单次文本不超过 2000 个 Unicode 字符和 6000 字节。浏览器插件会拆分长文本，直接调用接口时请自行控制长度。详见[百度接口说明](docs/baidu-translation-api.md)。
+
 环境变量覆盖优先于文件，支持：
 
 | 变量 | 作用 |

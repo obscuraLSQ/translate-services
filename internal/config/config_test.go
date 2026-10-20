@@ -171,3 +171,25 @@ func TestLoadEnvOverrides(t *testing.T) {
 		t.Fatalf("环境变量未覆盖 translation 字段: %#v", cfg.Translation)
 	}
 }
+
+func TestLoadFallsBackToExampleConfig(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "config.example.yaml"), []byte(`
+port: "9123"
+translation:
+  service_type: "custom"
+  api_key: "sk-example"
+`), 0o600); err != nil {
+		t.Fatalf("写入示例配置失败: %v", err)
+	}
+	t.Chdir(dir)
+	t.Setenv("CONFIG_FILE", "")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.Port != "9123" || cfg.Translation.ServiceType != "custom" || cfg.Translation.APIKey != "sk-example" {
+		t.Fatalf("未回退读取示例配置: %#v", cfg)
+	}
+}

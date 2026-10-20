@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/XgzK/translate-services/internal/langutil"
 	"github.com/XgzK/translate-services/internal/translation"
@@ -22,25 +23,60 @@ const (
 	defaultBaiduBaseURL       = "https://fanyi-api.baidu.com"
 	defaultBaiduClientTimeout = 10 * time.Second
 	maxBaiduQueryBytes        = 6000
+	maxBaiduQueryChars        = 2000
+	baiduRequestInterval      = time.Second
 )
 
 // BaiduTranslator 百度翻译开放平台服务实现。
 type BaiduTranslator struct {
-	config  BaiduConfig
-	client  *http.Client
-	baseURL string
+	config      BaiduConfig
+	client      *http.Client
+	baseURL     string
+	requestGate chan struct{}
+	nextRequest time.Time
 }
 
-// baiduTranslateResponse 百度翻译响应结构，参数: 无，返回: 无
-type baiduTranslateResponse struct {
+// baiduSuccessResponse 百度翻译成功响应结构，参数: 无，返回: 无
+type baiduSuccessResponse struct {
 	From        string `json:"from"`
 	To          string `json:"to"`
 	TransResult []struct {
 		Src string `json:"src"`
 		Dst string `json:"dst"`
 	} `json:"trans_result"`
-	ErrorCode int    `json:"error_code"`
-	ErrorMsg  string `json:"error_msg"`
+}
+
+// baiduErrorResponse 百度翻译失败响应结构，参数: 无，返回: 无
+type baiduErrorResponse struct {
+	ErrorCode baiduErrorCode `json:"error_code"`
+	ErrorMsg  string         `json:"error_msg"`
+}
+
+// baiduErrorCode 兼容百度接口将错误码返回为数字或数字字符串的情况。
+type baiduErrorCode int
+
+// UnmarshalJSON 解析百度错误码，参数: JSON 数据，返回: 解析错误。
+func (c *baiduErrorCode) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" || len(data) == 0 {
+		*c = 0
+		return nil
+	}
+
+	var code string
+	if data[0] == '"' {
+		if err := json.Unmarshal(data, &code); err != nil {
+			return err
+		}
+	} else {
+		code = string(data)
+	}
+
+	value, err := strconv.Atoi(strings.TrimSpace(code))
+	if err != nil {
+		return fmt.Errorf("百度错误码格式无效: %s", string(data))
+	}
+	*c = baiduErrorCode(value)
+	return nil
 }
 
 // NewBaiduTranslator 创建百度翻译服务，参数: 百度配置，返回: 百度翻译器或错误
@@ -53,9 +89,10 @@ func NewBaiduTranslator(config BaiduConfig) (*BaiduTranslator, error) {
 		baseURL = defaultBaiduBaseURL
 	}
 	return &BaiduTranslator{
-		config:  config,
-		client:  defaultHTTPClient(defaultBaiduClientTimeout),
-		baseURL: baseURL,
+		config:      config,
+		client:      defaultHTTPClient(defaultBaiduClientTimeout),
+		baseURL:     baseURL,
+		requestGate: make(chan struct{}, 1),
 	}, nil
 }
 
@@ -69,7 +106,10 @@ func (b *BaiduTranslator) TranslateWithModel(ctx context.Context, q, sl, tl stri
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if len([]byte(q)) > maxBaiduQueryBytes {
+	if utf8.RuneCountInString(q) > maxBaiduQueryChars {
+		return nil, fmt.Errorf("百度翻译文本超过 %d 字符限制", maxBaiduQueryChars)
+	}
+	if len(q) > maxBaiduQueryBytes {
 		return nil, fmt.Errorf("百度翻译文本超过 %d 字节限制", maxBaiduQueryBytes)
 	}
 	if strings.TrimSpace(q) == "" {
@@ -84,12 +124,9 @@ func (b *BaiduTranslator) TranslateWithModel(ctx context.Context, q, sl, tl stri
 		return nil, err
 	}
 
-	var result baiduTranslateResponse
-	if err := json.Unmarshal(data, &result); err != nil {
+	result, err := parseBaiduResponse(data)
+	if err != nil {
 		return nil, fmt.Errorf("解析百度翻译响应失败: %w", err)
-	}
-	if result.ErrorCode != 0 {
-		return nil, fmt.Errorf("百度翻译失败 (%d): %s", result.ErrorCode, result.ErrorMsg)
 	}
 
 	source := normalizeBaiduSource(result.From)
@@ -111,8 +148,53 @@ func (b *BaiduTranslator) TranslateWithModel(ctx context.Context, q, sl, tl stri
 	return response, nil
 }
 
+// parseBaiduResponse 按百度响应类型解析成功或失败结果。
+func parseBaiduResponse(data []byte) (*baiduSuccessResponse, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return nil, err
+	}
+
+	if rawCode, ok := fields["error_code"]; ok {
+		var failure baiduErrorResponse
+		if err := json.Unmarshal(rawCode, &failure.ErrorCode); err != nil {
+			return nil, err
+		}
+		if rawMessage, ok := fields["error_msg"]; ok {
+			if err := json.Unmarshal(rawMessage, &failure.ErrorMsg); err != nil {
+				return nil, err
+			}
+		}
+		return nil, fmt.Errorf("百度翻译失败 (%d): %s", failure.ErrorCode, failure.ErrorMsg)
+	}
+
+	var success baiduSuccessResponse
+	if err := json.Unmarshal(data, &success); err != nil {
+		return nil, err
+	}
+	return &success, nil
+}
+
 // translate 调用百度开放平台通用文本翻译接口。
 func (b *BaiduTranslator) translate(ctx context.Context, q, sl, tl string) ([]byte, error) {
+	// 串行发送并控制请求间隔，等待期间允许上下文取消。
+	select {
+	case b.requestGate <- struct{}{}:
+		defer func() { <-b.requestGate }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	timer := time.NewTimer(time.Until(b.nextRequest))
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
 	salt := strconv.FormatInt(time.Now().UnixNano(), 10)
 	values := url.Values{
 		"q":     {q},
@@ -127,6 +209,7 @@ func (b *BaiduTranslator) translate(ctx context.Context, q, sl, tl string) ([]by
 	}
 
 	endpoint := b.baseURL + "/api/trans/vip/translate"
+	b.nextRequest = time.Now().Add(baiduRequestInterval)
 	statusCode, data, err := doHTTPWithContentType(ctx, b.client, http.MethodPost, endpoint, []byte(values.Encode()), "application/x-www-form-urlencoded")
 	if err != nil {
 		return nil, fmt.Errorf("请求百度翻译失败: %w", err)

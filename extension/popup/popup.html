@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>网页翻译</title>
+  <style>
+    body { width: 260px; margin: 16px; font: 14px sans-serif; }
+    button { width: 100%; margin-top: 8px; padding: 8px; }
+    #status { min-height: 18px; margin-top: 8px; color: #666; }
+  </style>
+</head>
+<body>
+  <button id="translate">翻译当前页面</button>
+  <button id="stop">停止监听页面变化</button>
+  <button id="options">设置</button>
+  <div id="status"></div>
+  <script src="../shared/settings.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

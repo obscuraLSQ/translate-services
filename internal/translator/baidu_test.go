@@ -5,10 +5,14 @@ import (
 	"crypto/md5"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestBaiduTranslator(t *testing.T) {
@@ -51,9 +55,140 @@ func TestBaiduTranslatorRejectsOversizedText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = service.Translate(context.Background(), strings.Repeat("a", maxBaiduQueryBytes+1), "en", "zh", nil)
-	if err == nil {
-		t.Fatal("expected oversized text error")
+	for _, query := range []string{
+		strings.Repeat("a", maxBaiduQueryChars+1),
+		strings.Repeat("中", maxBaiduQueryChars+1),
+		strings.Repeat("😀", maxBaiduQueryBytes/4+1),
+	} {
+		if _, err := service.Translate(context.Background(), query, "en", "zh", nil); err == nil {
+			t.Fatal("expected oversized text error")
+		}
+	}
+}
+
+type baiduTestTransport func(*http.Request) (*http.Response, error)
+
+func (f baiduTestTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestBaiduTranslatorRateLimit(t *testing.T) {
+	service, err := NewBaiduTranslator(BaiduConfig{AppID: "app", AppKey: "key"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	starts := make(chan time.Time, 3)
+	service.client.Transport = baiduTestTransport(func(r *http.Request) (*http.Response, error) {
+		starts <- time.Now()
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"from":"en","to":"zh","trans_result":[{"src":"hello","dst":"你好"}]}`)), Header: make(http.Header)}, nil
+	})
+	finished := make(chan error, 3)
+	for range 3 {
+		go func() {
+			_, err := service.Translate(context.Background(), "hello", "en", "zh", nil)
+			finished <- err
+		}()
+	}
+	previous := <-starts
+	for range 2 {
+		current := <-starts
+		if current.Sub(previous) < baiduRequestInterval {
+			t.Errorf("request interval = %s", current.Sub(previous))
+		}
+		previous = current
+	}
+	for range 3 {
+		if err := <-finished; err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestBaiduTranslatorCanceledWaitDoesNotSend(t *testing.T) {
+	for _, busy := range []bool{false, true} {
+		t.Run(fmt.Sprint(busy), func(t *testing.T) {
+			service, err := NewBaiduTranslator(BaiduConfig{AppID: "app", AppKey: "key"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			service.nextRequest = time.Now().Add(time.Hour)
+			if busy {
+				service.requestGate <- struct{}{}
+			}
+			service.client.Transport = baiduTestTransport(func(*http.Request) (*http.Response, error) {
+				t.Error("canceled request reached upstream")
+				return nil, errors.New("unexpected request")
+			})
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+			defer cancel()
+			_, err = service.Translate(ctx, "hello", "en", "zh", nil)
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if !busy && len(service.requestGate) != 0 {
+				t.Fatal("request gate was not released")
+			}
+		})
+	}
+}
+
+func TestBaiduTranslatorAccepts2000UnicodeCharacters(t *testing.T) {
+	query := strings.Repeat("中", maxBaiduQueryChars)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseForm(); err != nil {
+			t.Error(err)
+		}
+		if r.Form.Get("q") != query {
+			t.Error("query changed or truncated")
+		}
+		_, _ = w.Write([]byte(`{"from":"zh","to":"en","trans_result":[{"src":"中","dst":"Chinese"}]}`))
+	}))
+	defer server.Close()
+	service, err := NewBaiduTranslator(BaiduConfig{AppID: "app", AppKey: "key", BaseURL: server.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Translate(context.Background(), query, "zh", "en", nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestBaiduTranslatorPreservesBatchResultOrder(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseForm(); err != nil {
+			t.Fatal(err)
+		}
+		if r.Form.Get("q") != "first\nsecond" {
+			t.Fatalf("unexpected batch query: %q", r.Form.Get("q"))
+		}
+		_, _ = w.Write([]byte(`{"from":"en","to":"zh","trans_result":[{"src":"first","dst":"第一"},{"src":"second","dst":"第二"}]}`))
+	}))
+	defer server.Close()
+	service, err := NewBaiduTranslator(BaiduConfig{AppID: "app", AppKey: "key", BaseURL: server.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := service.Translate(context.Background(), "first\nsecond", "en", "zh", []string{"t"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(response.Sentences) != 2 || response.Sentences[0].Trans != "第一" || response.Sentences[1].Trans != "第二" {
+		t.Fatalf("unexpected batch response: %#v", response.Sentences)
+	}
+}
+
+func TestBaiduTranslatorParsesStringErrorCode(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"error_code":"54003","error_msg":"访问频率受限"}`))
+	}))
+	defer server.Close()
+
+	service, err := NewBaiduTranslator(BaiduConfig{AppID: "app", AppKey: "key", BaseURL: server.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = service.Translate(context.Background(), "hello", "en", "zh", []string{"t"})
+	if err == nil || !strings.Contains(err.Error(), "百度翻译失败 (54003): 访问频率受限") {
+		t.Fatalf("unexpected error: %v", err)
 	}
 }
 

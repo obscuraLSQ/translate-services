@@ -16,7 +16,7 @@ GET|POST https://fanyi-api.baidu.com/api/trans/vip/translate
 
 | 参数 | 位置 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `q` | Query/Form | 是 | 待翻译文本，UTF-8 编码。建议单次不超过 2000 字符，认证后上限为 6000 字符。 |
+| `q` | Query/Form | 是 | 待翻译文本，UTF-8 编码。按当前项目策略，单次不超过 2000 个 Unicode 字符，同时不超过 6000 字节。 |
 | `from` | Query/Form | 是 | 源语言代码，例如 `en`；可使用 `auto` 自动检测。 |
 | `to` | Query/Form | 是 | 目标语言代码，例如 `zh`。 |
 | `appid` | Query/Form | 是 | 百度翻译开放平台 APPID。 |
@@ -92,6 +92,14 @@ translation:
 ```
 
 `app_id`、`app_key` 用于生成每次请求的 `sign`；`need_intervene` 为 `true` 时会发送 `needIntervene=1`。
+
+### 当前项目的请求限制
+
+百度适配器串行发送请求，两次请求开始时间至少间隔 1 秒；等待时支持上下文取消。缓存命中不调用百度，不占用这个请求间隔。该限制作用于单个后端进程共享的百度实例；若多个服务或应用共用同一个 AppID，需要统一控制总请求频率。
+
+单次 `q` 按 Unicode 字符计数，上限为 2000，同时保留 6000 字节保护。超过任一限制的直接接口请求会被拒绝；浏览器插件先拆分长文本，再顺序翻译并拼接结果。这是本项目采用的请求策略，不表示平台套餐的全部配额限制。
+
+浏览器插件参考了 [hit_translate](https://github.com/Choi-sungjin/hit_translate/tree/10b3110b8254abb1ca602f824f10cda9c2e4d2d2) 的队列与长文本切分思路：`background.js` 使用字符数和条目数控制批次（默认 1600 字符、12 条），`pdf-extract.js` 的 `splitLongParagraph` 优先按句切分。该项目的模型接口支持数组批量翻译，没有可直接复用的百度适配器或 1 QPS 限速实现；本项目仍逐段调用百度通用文本接口。
 
 ## 官方文档
 
