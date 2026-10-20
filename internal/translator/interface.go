@@ -39,10 +39,10 @@ type TranslationServiceConfig struct {
 	Baidu   BaiduConfig
 }
 
-// BaiduConfig 包含百度机器翻译的提供商特定设置。
+// BaiduConfig 包含百度翻译开放平台的配置。
 type BaiduConfig struct {
-	AppID       string
-	SecretKey   string
-	AccessToken string
-	BaseURL     string
+	AppID         string
+	AppKey        string
+	NeedIntervene bool
+	BaseURL       string
 }

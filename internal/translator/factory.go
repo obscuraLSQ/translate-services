@@ -43,8 +43,8 @@ func (f *TranslationServiceFactory) CreateService(
 		return f.createDeepLXService(config)
 
 	case string(ServiceTypeBaidu):
-		if config.Baidu.AccessToken == "" && (config.Baidu.AppID == "" || config.Baidu.SecretKey == "") {
-			return nil, fmt.Errorf("百度翻译需要 access token 或 app id/secret key")
+		if config.Baidu.AppID == "" || config.Baidu.AppKey == "" {
+			return nil, fmt.Errorf("百度翻译需要 app id 和 app key")
 		}
 		service, err := NewBaiduTranslator(config.Baidu)
 		if err != nil {

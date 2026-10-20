@@ -37,14 +37,14 @@ go run ./cmd/...   # 当前仓库直接执行: go run .
 port: "8080"            # 服务监听端口，亦可用环境变量 PORT 覆盖
 debug: false            # 控制日志级别
 translation:
-  service_type: deeplx  # 可选 deeplx 或 baidu
-  api_key: "xxx"        # 必填，DeepLX 访问密钥
+  service_type: baidu   # 一次性选择翻译厂商：baidu 或 deeplx
+  api_key: "xxx"        # service_type=deeplx 时填写
   base_url: ""          # 可选，自定义 DeepLX/代理地址
   baidu:                 # service_type=baidu 时使用
     app_id: ""
-    secret_key: ""
-    access_token: ""
-    base_url: "https://aip.baidubce.com"
+    app_key: ""
+    need_intervene: false
+    base_url: "https://fanyi-api.baidu.com"
 ```
 
 环境变量覆盖优先于文件，支持：
@@ -56,8 +56,8 @@ translation:
 | `TRANSLATION_API_KEY` / `DEEPLX_API_KEY` | 配置 API Key |
 | `TRANSLATION_BASE_URL` / `DEEPLX_BASE_URL` | 覆盖翻译后端地址 |
 | `BAIDU_APP_ID` | 百度 AppID |
-| `BAIDU_SECRET_KEY` | 百度 SecretKey |
-| `BAIDU_ACCESS_TOKEN` | 百度 access token（可选，未提供时自动获取） |
+| `BAIDU_APP_KEY` | 百度翻译开放平台 AppKey |
+| `BAIDU_NEED_INTERVENE` | 是否启用百度术语库（`true`/`false`） |
 | `BAIDU_BASE_URL` | 百度 API 基础地址 |
 
 ## API 参考
@@ -114,6 +114,10 @@ curl -X POST http://localhost:8080/translate_a/single \
 - 仍访问官方谷歌域：确认已选择“自定义服务器”而非默认 Google 域名。
 
 ## 日志与监控
+
+Redis 翻译缓存默认有效期为 3 天（`cache.ttl: "72h"`），缓存键按翻译厂商隔离，分别使用 `translate:baidu:`、`translate:deeplx:` 前缀。切换厂商后自动使用对应厂商的缓存，无需清理其他厂商缓存。已有共享缓存保留，但不会命中新厂商的缓存键；已有永久键不会因修改配置自动过期。
+
+项目使用 Redis `SET` 写入缓存并指定 TTL，不配置 Redis 的磁盘持久化。是否启用 RDB 快照或 AOF 日志由 Redis 服务端配置决定，TTL 与磁盘持久化相互独立。
 
 - 使用 Zerolog 记录结构化请求日志，自动附带 `request_id`。
 - Echo 中间件提供 `2MB` Body 限制、`12s` 超时与 panic 恢复。

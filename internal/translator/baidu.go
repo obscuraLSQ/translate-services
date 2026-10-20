@@ -1,60 +1,52 @@
 package translator
 
 import (
-	"bytes"
 	"context"
+	"crypto/md5"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
-	"sync"
 	"time"
 
+	"github.com/XgzK/translate-services/internal/langutil"
 	"github.com/XgzK/translate-services/internal/translation"
 )
 
 const (
-	defaultBaiduBaseURL = "https://aip.baidubce.com"
-	maxBaiduQueryBytes  = 6000
+	// 百度翻译开放平台默认配置
+	defaultBaiduBaseURL       = "https://fanyi-api.baidu.com"
+	defaultBaiduClientTimeout = 10 * time.Second
+	maxBaiduQueryBytes        = 6000
 )
 
+// BaiduTranslator 百度翻译开放平台服务实现。
 type BaiduTranslator struct {
-	config      BaiduConfig
-	client      *http.Client
-	baseURL     string
-	mu          sync.Mutex
-	accessToken string
-	tokenExpiry time.Time
+	config  BaiduConfig
+	client  *http.Client
+	baseURL string
 }
 
-type baiduTokenResponse struct {
-	AccessToken string `json:"access_token"`
-	ExpiresIn   int    `json:"expires_in"`
-	Error       string `json:"error"`
-	ErrorDesc   string `json:"error_description"`
-}
-
+// baiduTranslateResponse 百度翻译响应结构，参数: 无，返回: 无
 type baiduTranslateResponse struct {
-	Result *struct {
-		From        string `json:"from"`
-		To          string `json:"to"`
-		TransResult []struct {
-			Src string `json:"src"`
-			Dst string `json:"dst"`
-		} `json:"trans_result"`
-	} `json:"result"`
+	From        string `json:"from"`
+	To          string `json:"to"`
+	TransResult []struct {
+		Src string `json:"src"`
+		Dst string `json:"dst"`
+	} `json:"trans_result"`
 	ErrorCode int    `json:"error_code"`
 	ErrorMsg  string `json:"error_msg"`
 }
 
-// NewBaiduTranslator creates a Baidu translation service from provider-specific settings.
+// NewBaiduTranslator 创建百度翻译服务，参数: 百度配置，返回: 百度翻译器或错误
 func NewBaiduTranslator(config BaiduConfig) (*BaiduTranslator, error) {
-	if strings.TrimSpace(config.AccessToken) == "" &&
-		(strings.TrimSpace(config.AppID) == "" || strings.TrimSpace(config.SecretKey) == "") {
-		return nil, errors.New("百度翻译需要 access token 或 app id/secret key")
+	if strings.TrimSpace(config.AppID) == "" || strings.TrimSpace(config.AppKey) == "" {
+		return nil, errors.New("百度翻译需要 app id 和 app key")
 	}
 	baseURL := strings.TrimRight(strings.TrimSpace(config.BaseURL), "/")
 	if baseURL == "" {
@@ -62,16 +54,21 @@ func NewBaiduTranslator(config BaiduConfig) (*BaiduTranslator, error) {
 	}
 	return &BaiduTranslator{
 		config:  config,
-		client:  &http.Client{Timeout: 10 * time.Second},
+		client:  defaultHTTPClient(defaultBaiduClientTimeout),
 		baseURL: baseURL,
 	}, nil
 }
 
+// Translate 执行百度翻译，参数: 上下文、文本、源语言、目标语言、数据类型，返回: 翻译响应或错误
 func (b *BaiduTranslator) Translate(ctx context.Context, q, sl, tl string, dt []string) (*translation.Response, error) {
 	return b.TranslateWithModel(ctx, q, sl, tl, dt, "")
 }
 
+// TranslateWithModel 执行百度翻译，百度接口暂不使用模型参数。
 func (b *BaiduTranslator) TranslateWithModel(ctx context.Context, q, sl, tl string, dt []string, _ string) (*translation.Response, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if len([]byte(q)) > maxBaiduQueryBytes {
 		return nil, fmt.Errorf("百度翻译文本超过 %d 字节限制", maxBaiduQueryBytes)
 	}
@@ -82,109 +79,79 @@ func (b *BaiduTranslator) TranslateWithModel(ctx context.Context, q, sl, tl stri
 		return nil, errors.New("目标语言不能为空")
 	}
 
-	token, err := b.getAccessToken(ctx)
+	data, err := b.translate(ctx, q, sl, tl)
 	if err != nil {
 		return nil, err
 	}
-	body, err := json.Marshal(map[string]string{
-		"from": baiduLanguage(sl),
-		"to":   baiduLanguage(tl),
-		"q":    q,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("序列化百度翻译请求失败: %w", err)
-	}
-	endpoint := b.baseURL + "/rpc/2.0/mt/texttrans/v2?access_token=" + url.QueryEscape(token)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
-	if err != nil {
-		return nil, fmt.Errorf("创建百度翻译请求失败: %w", err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := b.client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("请求百度翻译失败: %w", err)
-	}
-	defer resp.Body.Close()
-	data, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, fmt.Errorf("读取百度翻译响应失败: %w", err)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("百度翻译返回 HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(data)))
-	}
+
 	var result baiduTranslateResponse
 	if err := json.Unmarshal(data, &result); err != nil {
 		return nil, fmt.Errorf("解析百度翻译响应失败: %w", err)
 	}
-	if result.ErrorCode != 0 || result.Result == nil {
+	if result.ErrorCode != 0 {
 		return nil, fmt.Errorf("百度翻译失败 (%d): %s", result.ErrorCode, result.ErrorMsg)
 	}
 
-	response := &translation.Response{Src: result.Result.From}
-	if response.Src == "" {
-		response.Src = baiduLanguage(sl)
+	source := normalizeBaiduSource(result.From)
+	if source == "" {
+		source = normalizeBaiduSource(baiduLanguage(sl))
 	}
-	response.Src = normalizeBaiduSource(response.Src)
-	response.LDResult = &translation.LanguageDetectionResult{Srclangs: []string{response.Src}, SrclangsConfidences: []float64{0.99}}
-	if includes(dt, "t") || len(dt) == 0 {
-		for _, sentence := range result.Result.TransResult {
+	response := &translation.Response{
+		Src: source,
+		LDResult: &translation.LanguageDetectionResult{
+			Srclangs:            []string{source},
+			SrclangsConfidences: []float64{0.99},
+		},
+	}
+	if langutil.Includes(dt, "t") || len(dt) == 0 {
+		for _, sentence := range result.TransResult {
 			response.Sentences = append(response.Sentences, translation.Sentence{Orig: sentence.Src, Trans: sentence.Dst, Backend: 1})
 		}
 	}
 	return response, nil
 }
 
-func (b *BaiduTranslator) getAccessToken(ctx context.Context) (string, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.accessToken != "" && time.Now().Before(b.tokenExpiry) {
-		return b.accessToken, nil
+// translate 调用百度开放平台通用文本翻译接口。
+func (b *BaiduTranslator) translate(ctx context.Context, q, sl, tl string) ([]byte, error) {
+	salt := strconv.FormatInt(time.Now().UnixNano(), 10)
+	values := url.Values{
+		"q":     {q},
+		"from":  {baiduLanguage(sl)},
+		"to":    {baiduLanguage(tl)},
+		"appid": {b.config.AppID},
+		"salt":  {salt},
+		"sign":  {baiduSign(b.config.AppID, q, salt, b.config.AppKey)},
 	}
-	if strings.TrimSpace(b.config.AccessToken) != "" {
-		b.accessToken = b.config.AccessToken
-		b.tokenExpiry = time.Now().Add(24 * time.Hour)
-		return b.accessToken, nil
+	if b.config.NeedIntervene {
+		values.Set("needIntervene", "1")
 	}
-	endpoint := b.baseURL + "/oauth/2.0/token?grant_type=client_credentials&client_id=" + url.QueryEscape(b.config.AppID) + "&client_secret=" + url.QueryEscape(b.config.SecretKey)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, nil)
+
+	endpoint := b.baseURL + "/api/trans/vip/translate"
+	statusCode, data, err := doHTTPWithContentType(ctx, b.client, http.MethodPost, endpoint, []byte(values.Encode()), "application/x-www-form-urlencoded")
 	if err != nil {
-		return "", fmt.Errorf("创建百度 token 请求失败: %w", err)
+		return nil, fmt.Errorf("请求百度翻译失败: %w", err)
 	}
-	resp, err := b.client.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("请求百度 token 失败: %w", err)
+	if statusCode < http.StatusOK || statusCode >= http.StatusMultipleChoices {
+		return nil, fmt.Errorf("百度翻译返回 HTTP %d: %s", statusCode, strings.TrimSpace(string(data)))
 	}
-	defer resp.Body.Close()
-	data, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return "", fmt.Errorf("读取百度 token 响应失败: %w", err)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", fmt.Errorf("百度 token 返回 HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(data)))
-	}
-	var token baiduTokenResponse
-	if err := json.Unmarshal(data, &token); err != nil {
-		return "", fmt.Errorf("解析百度 token 响应失败: %w", err)
-	}
-	if token.AccessToken == "" {
-		return "", fmt.Errorf("获取百度 token 失败: %s %s", token.Error, token.ErrorDesc)
-	}
-	b.accessToken = token.AccessToken
-	ttl := time.Duration(token.ExpiresIn) * time.Second
-	if ttl <= 0 {
-		ttl = time.Hour
-	}
-	b.tokenExpiry = time.Now().Add(ttl - time.Minute)
-	return b.accessToken, nil
+	return data, nil
 }
 
+// baiduSign 生成百度翻译开放平台签名。
+func baiduSign(appID, query, salt, appKey string) string {
+	hash := md5.Sum([]byte(appID + query + salt + appKey))
+	return hex.EncodeToString(hash[:])
+}
+
+// GetName 返回服务名称，参数: 无，返回: 服务名称
 func (b *BaiduTranslator) GetName() string { return "Baidu" }
 
+// IsAvailable 检查百度配置是否可用，参数: 无，返回: 配置是否可用
 func (b *BaiduTranslator) IsAvailable() bool {
-	return strings.TrimSpace(b.config.AccessToken) != "" ||
-		(strings.TrimSpace(b.config.AppID) != "" && strings.TrimSpace(b.config.SecretKey) != "")
+	return strings.TrimSpace(b.config.AppID) != "" && strings.TrimSpace(b.config.AppKey) != ""
 }
 
+// baiduLanguage 转换为百度语言代码，参数: 标准语言代码，返回: 百度语言代码
 func baiduLanguage(code string) string {
 	switch strings.ToLower(strings.TrimSpace(code)) {
 	case "", "auto":
@@ -204,27 +171,18 @@ func baiduLanguage(code string) string {
 	}
 }
 
+// normalizeBaiduSource 转换百度返回的源语言代码，参数: 百度语言代码，返回: 标准语言代码
 func normalizeBaiduSource(code string) string {
-	if code == "zh" {
+	switch code {
+	case "zh":
 		return "zh-CN"
-	}
-	if code == "cht" {
+	case "cht":
 		return "zh-TW"
-	}
-	if code == "jp" {
+	case "jp":
 		return "ja"
-	}
-	if code == "kor" {
+	case "kor":
 		return "ko"
+	default:
+		return code
 	}
-	return code
-}
-
-func includes(values []string, wanted string) bool {
-	for _, value := range values {
-		if strings.EqualFold(value, wanted) {
-			return true
-		}
-	}
-	return false
 }

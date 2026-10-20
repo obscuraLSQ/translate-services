@@ -83,14 +83,12 @@ func New(cfg *config.Config, logger *zerolog.Logger, deps *Dependencies) (*Serve
 			logger.Info().
 				Str("addr", cfg.Cache.Addr).
 				Dur("ttl", cfg.Cache.GetTTL()).
-				Bool("share_across_services", cfg.Cache.ShareAcrossServices).
 				Msg("Redis 缓存初始化完成")
 
 			// 包装翻译服务，添加缓存功能 (修复: 传入 logger 保持日志一致性喵～)
 			service = cache.NewCachedTranslationService(service, cacheInstance, cache.CachedServiceConfig{
-				TTL:                 cfg.Cache.GetTTL(),
-				Enabled:             true,
-				ShareAcrossServices: cfg.Cache.ShareAcrossServices,
+				TTL:     cfg.Cache.GetTTL(),
+				Enabled: true,
 			}, cache.WithLogger(logger))
 			logger.Info().Str("provider", service.GetName()).Msg("翻译服务已启用缓存")
 		}
@@ -131,8 +129,8 @@ func selectTranslationService(cfg *config.Config, deps *Dependencies) (translato
 			BaseURL: cfg.Translation.BaseURL,
 			Timeout: cfg.Translation.Timeout,
 			Baidu: translator.BaiduConfig{
-				AppID: cfg.Translation.Baidu.AppID, SecretKey: cfg.Translation.Baidu.SecretKey,
-				AccessToken: cfg.Translation.Baidu.AccessToken, BaseURL: cfg.Translation.Baidu.BaseURL,
+				AppID: cfg.Translation.Baidu.AppID, AppKey: cfg.Translation.Baidu.AppKey,
+				NeedIntervene: cfg.Translation.Baidu.NeedIntervene, BaseURL: cfg.Translation.Baidu.BaseURL,
 			},
 		},
 	)

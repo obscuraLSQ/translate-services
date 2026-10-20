@@ -14,7 +14,7 @@ type Cache interface {
 	Get(ctx context.Context, key string) ([]byte, error)
 
 	// Set 设置缓存值
-	// ttl 为 0 表示永不过期
+	// ttl 为 0 表示永不过期；翻译缓存包装器默认使用 72 小时
 	Set(ctx context.Context, key string, value []byte, ttl time.Duration) error
 
 	// Delete 删除缓存

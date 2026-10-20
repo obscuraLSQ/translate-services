@@ -2,6 +2,8 @@ package translator
 
 import (
 	"context"
+	"crypto/md5"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -9,30 +11,29 @@ import (
 	"testing"
 )
 
-func TestBaiduTranslatorWithAccessToken(t *testing.T) {
-	var gotToken string
+func TestBaiduTranslator(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotToken = r.URL.Query().Get("access_token")
-		if r.URL.Path != "/rpc/2.0/mt/texttrans/v2" {
-			t.Fatalf("unexpected path: %s", r.URL.Path)
+		if r.URL.Path != "/api/trans/vip/translate" || r.Method != http.MethodPost {
+			t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
 		}
-		var request map[string]string
-		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-			t.Fatalf("decode request: %v", err)
+		if err := r.ParseForm(); err != nil {
+			t.Fatalf("parse form: %v", err)
 		}
-		if request["from"] != "en" || request["to"] != "zh" || request["q"] != "hello" {
-			t.Fatalf("unexpected request: %#v", request)
+		if r.Form.Get("appid") != "app" || r.Form.Get("q") != "hello" || r.Form.Get("from") != "en" || r.Form.Get("to") != "zh" || r.Form.Get("needIntervene") != "1" {
+			t.Fatalf("unexpected request parameters: %#v", r.Form)
+		}
+		hash := md5.Sum([]byte("apphello" + r.Form.Get("salt") + "key"))
+		if r.Form.Get("sign") != hex.EncodeToString(hash[:]) {
+			t.Fatalf("unexpected sign: %s", r.Form.Get("sign"))
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"result": map[string]any{
-				"from": "en", "to": "zh",
-				"trans_result": []map[string]string{{"src": "hello", "dst": "你好"}},
-			},
+			"from": "en", "to": "zh",
+			"trans_result": []map[string]string{{"src": "hello", "dst": "你好"}},
 		})
 	}))
 	defer server.Close()
 
-	service, err := NewBaiduTranslator(BaiduConfig{AccessToken: "token", BaseURL: server.URL})
+	service, err := NewBaiduTranslator(BaiduConfig{AppID: "app", AppKey: "key", NeedIntervene: true, BaseURL: server.URL})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,49 +41,25 @@ func TestBaiduTranslatorWithAccessToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if gotToken != "token" || response.Src != "en" || len(response.Sentences) != 1 || response.Sentences[0].Trans != "你好" {
-		t.Fatalf("unexpected response: token=%q response=%#v", gotToken, response)
-	}
-}
-
-func TestBaiduTranslatorFetchesTokenOnce(t *testing.T) {
-	tokenRequests := 0
-	translationRequests := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/oauth/2.0/token":
-			tokenRequests++
-			_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "issued", "expires_in": 3600})
-		case "/rpc/2.0/mt/texttrans/v2":
-			translationRequests++
-			_ = json.NewEncoder(w).Encode(map[string]any{"result": map[string]any{"from": "en", "trans_result": []map[string]string{{"src": "a", "dst": "甲"}}}})
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer server.Close()
-
-	service, err := NewBaiduTranslator(BaiduConfig{AppID: "app", SecretKey: "secret", BaseURL: server.URL})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for i := 0; i < 2; i++ {
-		if _, err := service.Translate(context.Background(), "a", "en", "zh", nil); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if tokenRequests != 1 || translationRequests != 2 {
-		t.Fatalf("token requests=%d translation requests=%d", tokenRequests, translationRequests)
+	if response.Src != "en" || len(response.Sentences) != 1 || response.Sentences[0].Trans != "你好" {
+		t.Fatalf("unexpected response: %#v", response)
 	}
 }
 
 func TestBaiduTranslatorRejectsOversizedText(t *testing.T) {
-	service, err := NewBaiduTranslator(BaiduConfig{AccessToken: "token"})
+	service, err := NewBaiduTranslator(BaiduConfig{AppID: "app", AppKey: "key"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, err = service.Translate(context.Background(), strings.Repeat("a", maxBaiduQueryBytes+1), "en", "zh", nil)
 	if err == nil {
 		t.Fatal("expected oversized text error")
+	}
+}
+
+func TestBaiduSign(t *testing.T) {
+	want := "a1a7461d92e5194c5cae3182b5b24de1"
+	if got := baiduSign("2015063000000001", "apple", "65478", "1234567890"); got != want {
+		t.Fatalf("baiduSign() = %s, want %s", got, want)
 	}
 }

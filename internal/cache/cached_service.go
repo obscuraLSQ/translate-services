@@ -13,14 +13,14 @@ import (
 // 缓存写入超时常量
 const (
 	defaultCacheWriteTimeout = 5 * time.Second // 缓存写入默认超时时间
+	defaultCacheTTL          = 72 * time.Hour  // 缓存默认有效期
 )
 
 // CachedServiceConfig 缓存服务配置
 type CachedServiceConfig struct {
-	TTL                 time.Duration // 缓存过期时间，0 表示永不过期
-	Enabled             bool          // 是否启用缓存
-	ShareAcrossServices bool          // 不同服务共享缓存
-	WriteTimeout        time.Duration // 缓存写入超时时间（可选）
+	TTL          time.Duration // 缓存过期时间
+	Enabled      bool          // 是否启用缓存
+	WriteTimeout time.Duration // 缓存写入超时时间（可选）
 }
 
 // CachedTranslationService 包装 TranslationService 添加缓存功能
@@ -63,12 +63,16 @@ func NewCachedTranslationService(
 	if writeTimeout <= 0 {
 		writeTimeout = defaultCacheWriteTimeout
 	}
+	ttl := cfg.TTL
+	if ttl <= 0 {
+		ttl = defaultCacheTTL
+	}
 
 	c := &CachedTranslationService{
 		service:      service,
 		cache:        cache,
-		keyGenerator: NewKeyGenerator(cfg.ShareAcrossServices),
-		ttl:          cfg.TTL,
+		keyGenerator: NewKeyGenerator(),
+		ttl:          ttl,
 		enabled:      cfg.Enabled,
 		writeTimeout: writeTimeout,
 	}

@@ -14,6 +14,8 @@ import (
 
 const defaultConfigPath = "config.yaml"
 
+const defaultCacheTTL = 72 * time.Hour
+
 // Config 服务配置 (统一的配置管理喵～)
 type Config struct {
 	// 服务端口
@@ -39,7 +41,7 @@ type ServerConfig struct {
 	ShutdownTimeout   int `yaml:"shutdown_timeout"`   // 优雅停机超时 (秒)，默认 15
 }
 
-// TranslationConfig 翻译服务配置 (灵活选择 API 地址与类型喵)
+// TranslationConfig 翻译服务配置，service_type 用于一次性选择翻译厂商。
 type TranslationConfig struct {
 	ServiceType string      `yaml:"service_type"`
 	APIKey      string      `yaml:"api_key"`
@@ -50,10 +52,10 @@ type TranslationConfig struct {
 }
 
 type BaiduConfig struct {
-	AppID       string `yaml:"app_id"`
-	SecretKey   string `yaml:"secret_key"`
-	AccessToken string `yaml:"access_token"`
-	BaseURL     string `yaml:"base_url"`
+	AppID         string `yaml:"app_id"`
+	AppKey        string `yaml:"app_key"`
+	NeedIntervene bool   `yaml:"need_intervene"`
+	BaseURL       string `yaml:"base_url"`
 }
 
 // CacheConfig Redis 缓存配置 (提升性能，减少 API 调用喵～)
@@ -65,8 +67,7 @@ type CacheConfig struct {
 	DB       int    `yaml:"db"`       // 数据库编号
 
 	// 缓存策略
-	TTL                 string `yaml:"ttl"`                   // 缓存过期时间，如 "24h"，空或 "0" 表示永不过期
-	ShareAcrossServices bool   `yaml:"share_across_services"` // 不同服务共享缓存
+	TTL string `yaml:"ttl"` // 缓存过期时间，默认 72h
 
 	// 连接池配置
 	PoolSize     int `yaml:"pool_size"`     // 连接池大小，默认 10
@@ -75,14 +76,14 @@ type CacheConfig struct {
 	WriteTimeout int `yaml:"write_timeout"` // 写入超时 (秒)，默认 3
 }
 
-// GetTTL 获取 TTL 时间，返回 0 表示永不过期
+// GetTTL 获取 TTL 时间，未配置或配置为 0 时使用默认的 3 天有效期。
 func (c *CacheConfig) GetTTL() time.Duration {
 	if c.TTL == "" || c.TTL == "0" {
-		return 0 // 永不过期
+		return defaultCacheTTL
 	}
 	d, err := time.ParseDuration(c.TTL)
-	if err != nil {
-		return 0 // 解析失败，默认永不过期
+	if err != nil || d <= 0 {
+		return defaultCacheTTL
 	}
 	return d
 }
@@ -183,9 +184,8 @@ func validateTranslation(t *TranslationConfig) error {
 	}
 
 	if strings.EqualFold(strings.TrimSpace(t.ServiceType), "baidu") {
-		if strings.TrimSpace(t.Baidu.AccessToken) == "" &&
-			(strings.TrimSpace(t.Baidu.AppID) == "" || strings.TrimSpace(t.Baidu.SecretKey) == "") {
-			return fmt.Errorf("translation.baidu.access_token 或 app_id/secret_key 未设置")
+		if strings.TrimSpace(t.Baidu.AppID) == "" || strings.TrimSpace(t.Baidu.AppKey) == "" {
+			return fmt.Errorf("translation.baidu.app_id 或 app_key 未设置")
 		}
 	} else if strings.TrimSpace(t.APIKey) == "" {
 		return fmt.Errorf("translation.api_key 未设置")
@@ -215,18 +215,17 @@ func defaultConfig() *Config {
 		Port:  "8080",
 		Debug: false,
 		Translation: TranslationConfig{
-			ServiceType: "deeplx",
+			ServiceType: "baidu",
 		},
 		Cache: CacheConfig{
-			Enabled:             false,
-			Addr:                "localhost:6379",
-			DB:                  0,
-			TTL:                 "", // 空表示永不过期
-			ShareAcrossServices: true,
-			PoolSize:            10,
-			DialTimeout:         5,
-			ReadTimeout:         3,
-			WriteTimeout:        3,
+			Enabled:      false,
+			Addr:         "localhost:6379",
+			DB:           0,
+			TTL:          "72h",
+			PoolSize:     10,
+			DialTimeout:  5,
+			ReadTimeout:  3,
+			WriteTimeout: 3,
 		},
 	}
 }
@@ -294,11 +293,11 @@ func applyEnvOverrides(cfg *Config) {
 	if v := strings.TrimSpace(os.Getenv("BAIDU_APP_ID")); v != "" {
 		cfg.Translation.Baidu.AppID = v
 	}
-	if v := strings.TrimSpace(os.Getenv("BAIDU_SECRET_KEY")); v != "" {
-		cfg.Translation.Baidu.SecretKey = v
+	if v := strings.TrimSpace(os.Getenv("BAIDU_APP_KEY")); v != "" {
+		cfg.Translation.Baidu.AppKey = v
 	}
-	if v := strings.TrimSpace(os.Getenv("BAIDU_ACCESS_TOKEN")); v != "" {
-		cfg.Translation.Baidu.AccessToken = v
+	if v := strings.TrimSpace(os.Getenv("BAIDU_NEED_INTERVENE")); v != "" {
+		cfg.Translation.Baidu.NeedIntervene = parseBool(v)
 	}
 	if v := strings.TrimSpace(os.Getenv("BAIDU_BASE_URL")); v != "" {
 		cfg.Translation.Baidu.BaseURL = v
@@ -327,9 +326,6 @@ func applyEnvOverrides(cfg *Config) {
 		cfg.Cache.TTL = v
 	}
 
-	if v := strings.TrimSpace(os.Getenv("CACHE_SHARE_ACROSS_SERVICES")); v != "" {
-		cfg.Cache.ShareAcrossServices = parseBool(v)
-	}
 }
 
 // parseBool 解析布尔环境变量，参数: 字符串，返回: 布尔值

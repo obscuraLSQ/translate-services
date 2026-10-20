@@ -1,11 +1,9 @@
 package translator
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"strings"
@@ -62,20 +60,6 @@ const (
 	defaultRequestTimeout  = 10 * time.Second
 	defaultMaxRetryAttempt = 2
 )
-
-// defaultHTTPClient 创建带连接池优化的默认 HTTP 客户端
-func defaultHTTPClient(timeout time.Duration) *http.Client {
-	return &http.Client{
-		Timeout: timeout,
-		Transport: &http.Transport{
-			MaxIdleConns:        100,              // 最大空闲连接数
-			MaxIdleConnsPerHost: 10,               // 每个主机的最大空闲连接数
-			IdleConnTimeout:     90 * time.Second, // 空闲连接超时
-			DisableCompression:  false,            // 启用压缩
-			ForceAttemptHTTP2:   true,             // 优先使用 HTTP/2
-		},
-	}
-}
 
 // NewTranslator 创建翻译器实例，参数: API 密钥，返回: DeepLXTranslator 指针或错误
 func NewTranslator(apiKey string) (*DeepLXTranslator, error) {
@@ -216,22 +200,8 @@ func (t *DeepLXTranslator) doRequest(ctx context.Context, req TranslationRequest
 			reqCtx, cancel = context.WithTimeout(ctx, t.requestTimeout)
 		}
 
-		// 创建 HTTP 请求
-		httpReq, err := http.NewRequestWithContext(reqCtx, "POST", url, bytes.NewBuffer(jsonData))
-		if err != nil {
-			if cancel != nil {
-				cancel()
-			}
-			return &TranslationResult{
-				Success:      false,
-				ErrorMessage: fmt.Sprintf("创建请求失败: %v", err),
-			}
-		}
-
-		httpReq.Header.Set("Content-Type", "application/json")
-
-		// 发送请求
-		resp, err := t.httpClient.Do(httpReq)
+		// 发送 HTTP 请求并读取响应
+		statusCode, body, err := doHTTP(reqCtx, t.httpClient, http.MethodPost, url, jsonData)
 		if err != nil {
 			if cancel != nil {
 				cancel()
@@ -247,30 +217,14 @@ func (t *DeepLXTranslator) doRequest(ctx context.Context, req TranslationRequest
 			}
 		}
 
-		// 使用闭包确保 Body 正确关闭
-		body, readErr := func() ([]byte, error) {
-			defer resp.Body.Close()
-			return io.ReadAll(resp.Body)
-		}()
 		if cancel != nil {
 			cancel()
 		}
-		if readErr != nil {
-			lastErr = fmt.Sprintf("读取响应失败: %v", readErr)
-			if attempt < t.maxRetryAttempt {
-				time.Sleep(t.backoff(attempt))
-				continue
-			}
-			return &TranslationResult{
-				Success:      false,
-				ErrorMessage: lastErr,
-			}
-		}
 
 		// 检查状态码
-		if resp.StatusCode != http.StatusOK {
-			lastErr = fmt.Sprintf("HTTP %d: %s", resp.StatusCode, string(body))
-			if t.shouldRetryStatus(resp.StatusCode) && attempt < t.maxRetryAttempt {
+		if statusCode != http.StatusOK {
+			lastErr = fmt.Sprintf("HTTP %d: %s", statusCode, string(body))
+			if t.shouldRetryStatus(statusCode) && attempt < t.maxRetryAttempt {
 				time.Sleep(t.backoff(attempt))
 				continue
 			}

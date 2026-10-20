@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // TestValidate 测试配置校验逻辑，参数: 测试实例，返回: 无
@@ -58,6 +59,28 @@ func TestValidate(t *testing.T) {
 			},
 			wantErr: true,
 		},
+		{
+			name: "valid baidu config",
+			cfg: Config{
+				Port: "8080",
+				Translation: TranslationConfig{
+					ServiceType: "baidu",
+					Baidu:       BaiduConfig{AppID: "app", AppKey: "key"},
+				},
+			},
+			wantErr: false,
+		},
+		{
+			name: "missing baidu app key",
+			cfg: Config{
+				Port: "8080",
+				Translation: TranslationConfig{
+					ServiceType: "baidu",
+					Baidu:       BaiduConfig{AppID: "app"},
+				},
+			},
+			wantErr: true,
+		},
 	}
 
 	for _, tt := range tests {
@@ -67,6 +90,28 @@ func TestValidate(t *testing.T) {
 				t.Fatalf("Validate() error = %v, wantErr %v", err, tt.wantErr)
 			}
 		})
+	}
+}
+
+func TestDefaultConfigUsesBaidu(t *testing.T) {
+	if got := defaultConfig().Translation.ServiceType; got != "baidu" {
+		t.Fatalf("default service type = %q, want baidu", got)
+	}
+}
+
+func TestCacheDefaults(t *testing.T) {
+	cfg := defaultConfig()
+	if got := cfg.Cache.GetTTL(); got != 72*time.Hour {
+		t.Fatalf("default cache TTL = %s, want 72h", got)
+	}
+}
+
+func TestEmptyCacheTTLUsesThreeDays(t *testing.T) {
+	for _, ttl := range []string{"", "0", "invalid"} {
+		cfg := CacheConfig{TTL: ttl}
+		if got := cfg.GetTTL(); got != 72*time.Hour {
+			t.Fatalf("TTL %q = %s, want 72h", ttl, got)
+		}
 	}
 }
 
