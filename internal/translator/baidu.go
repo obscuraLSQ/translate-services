@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -25,6 +26,12 @@ const (
 	maxBaiduQueryBytes        = 6000
 	maxBaiduQueryChars        = 2000
 	baiduRequestInterval      = time.Second
+)
+
+var (
+	// 百度只接收待翻译文本，不接收 kiss-translator 传来的 HTML 标记和实体。
+	baiduHTMLTagPattern    = regexp.MustCompile(`<[^>]+>`)
+	baiduHTMLEntityPattern = regexp.MustCompile(`&[a-zA-Z]+;|&#\d+;`)
 )
 
 // BaiduTranslator 百度翻译开放平台服务实现。
@@ -106,6 +113,7 @@ func (b *BaiduTranslator) TranslateWithModel(ctx context.Context, q, sl, tl stri
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	q = cleanBaiduText(q)
 	if utf8.RuneCountInString(q) > maxBaiduQueryChars {
 		return nil, fmt.Errorf("百度翻译文本超过 %d 字符限制", maxBaiduQueryChars)
 	}
@@ -146,6 +154,13 @@ func (b *BaiduTranslator) TranslateWithModel(ctx context.Context, q, sl, tl stri
 		}
 	}
 	return response, nil
+}
+
+// cleanBaiduText 按类型移除上游 Google 兼容请求中的 HTML 内容。
+// 标签与实体分开处理，便于后续扩展其他百度专用清洗规则。
+func cleanBaiduText(q string) string {
+	q = baiduHTMLTagPattern.ReplaceAllString(q, "")
+	return baiduHTMLEntityPattern.ReplaceAllString(q, "")
 }
 
 // parseBaiduResponse 按百度响应类型解析成功或失败结果。

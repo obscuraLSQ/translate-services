@@ -50,6 +50,34 @@ func TestBaiduTranslator(t *testing.T) {
 	}
 }
 
+func TestCleanBaiduText(t *testing.T) {
+	input := `<p>Hello&nbsp;<strong>world</strong>&#33;</p>`
+	if got, want := cleanBaiduText(input), "Helloworld"; got != want {
+		t.Fatalf("cleanBaiduText() = %q, want %q", got, want)
+	}
+}
+
+func TestBaiduTranslatorCleansQueryBeforeUpstreamRequest(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseForm(); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := r.Form.Get("q"), "Helloworld"; got != want {
+			t.Fatalf("upstream q = %q, want %q", got, want)
+		}
+		_, _ = w.Write([]byte(`{"from":"en","to":"zh","trans_result":[{"src":"Helloworld","dst":"你好"}]}`))
+	}))
+	defer server.Close()
+
+	service, err := NewBaiduTranslator(BaiduConfig{AppID: "app", AppKey: "key", BaseURL: server.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Translate(context.Background(), `<p>Hello&nbsp;<strong>world</strong>&#33;</p>`, "en", "zh", []string{"t"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestBaiduTranslatorRejectsOversizedText(t *testing.T) {
 	service, err := NewBaiduTranslator(BaiduConfig{AppID: "app", AppKey: "key"})
 	if err != nil {
