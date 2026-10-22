@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -22,17 +23,23 @@ func main() {
 
 	cfg, err := config.Load()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "加载配置失败: %v\n", err)
+		_, err := fmt.Fprintf(os.Stderr, "加载配置失败: %v\n", err)
+		if err != nil {
+			return
+		}
 		os.Exit(1)
 	}
 	if err := cfg.Validate(); err != nil {
-		fmt.Fprintf(os.Stderr, "配置验证失败: %v\n", err)
+		_, err := fmt.Fprintf(os.Stderr, "配置验证失败: %v\n", err)
+		if err != nil {
+			return
+		}
 		os.Exit(1)
 	}
 
 	logger := logging.New(logging.Options{
 		Debug:   cfg.Debug,
-		Service: "deeplx-server",
+		Service: serviceLogName(cfg.Translation.ServiceType),
 	})
 
 	logger.Info().
@@ -76,4 +83,13 @@ func main() {
 			logger.Info().Msg("服务器已停机")
 		}
 	}
+}
+
+// serviceLogName 根据当前翻译服务类型生成日志服务名，参数: 服务类型，返回: 日志服务名。
+func serviceLogName(serviceType string) string {
+	serviceType = strings.ToLower(strings.TrimSpace(serviceType))
+	if serviceType == "" {
+		return "translation-server"
+	}
+	return serviceType + "-server"
 }
