@@ -223,6 +223,8 @@ func (s *Server) translateHandler(c echo.Context) error {
 			Err(err).
 			Str("handler", "translate_single").
 			Str("ip", clientIP).
+			Str("requested_tl", tl).
+			Str("orig_summary", summarizeOriginalText(q)).
 			Msg("翻译失败，返回上游错误")
 		return BadGatewayWithDetails(c, ErrCodeTranslationFailed, "translation service unavailable", err.Error())
 	}
@@ -249,6 +251,18 @@ func (s *Server) translateHandler(c echo.Context) error {
 	}
 
 	return c.JSON(http.StatusOK, resp)
+}
+
+// summarizeOriginalText 为失败日志生成有限长度的原文摘要，避免记录整段网页内容。
+func summarizeOriginalText(text string) string {
+	const maxRunes = 120
+
+	text = strings.Join(strings.Fields(text), " ")
+	runes := []rune(text)
+	if len(runes) <= maxRunes {
+		return text
+	}
+	return string(runes[:maxRunes]) + "…"
 }
 
 // translateDocumentHandler 处理文档翻译请求，参数: Echo 上下文，返回: 处理结果的错误

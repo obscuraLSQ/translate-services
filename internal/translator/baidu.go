@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -28,12 +27,6 @@ const (
 	baiduRequestInterval      = time.Second
 )
 
-var (
-	// 百度只接收待翻译文本，不接收 kiss-translator 传来的 HTML 标记和实体。
-	baiduHTMLTagPattern    = regexp.MustCompile(`<[^>]+>`)
-	baiduHTMLEntityPattern = regexp.MustCompile(`&[a-zA-Z]+;|&#\d+;`)
-)
-
 // BaiduTranslator 百度翻译开放平台服务实现。
 type BaiduTranslator struct {
 	config      BaiduConfig
@@ -41,6 +34,7 @@ type BaiduTranslator struct {
 	baseURL     string
 	requestGate chan struct{}
 	nextRequest time.Time
+	recent      *recentBaiduCache
 }
 
 // baiduSuccessResponse 百度翻译成功响应结构，参数: 无，返回: 无
@@ -100,6 +94,7 @@ func NewBaiduTranslator(config BaiduConfig) (*BaiduTranslator, error) {
 		client:      defaultHTTPClient(defaultBaiduClientTimeout),
 		baseURL:     baseURL,
 		requestGate: make(chan struct{}, 1),
+		recent:      newRecentBaiduCache(),
 	}, nil
 }
 
@@ -125,6 +120,11 @@ func (b *BaiduTranslator) TranslateWithModel(ctx context.Context, q, sl, tl stri
 	}
 	if strings.TrimSpace(tl) == "" {
 		return nil, errors.New("目标语言不能为空")
+	}
+
+	cacheKey := baiduRecentCacheKey(q, sl, tl)
+	if cached := b.recent.get(cacheKey); cached != nil {
+		return cached, nil
 	}
 
 	data, err := b.translate(ctx, q, sl, tl)
@@ -153,14 +153,13 @@ func (b *BaiduTranslator) TranslateWithModel(ctx context.Context, q, sl, tl stri
 			response.Sentences = append(response.Sentences, translation.Sentence{Orig: sentence.Src, Trans: sentence.Dst, Backend: 1})
 		}
 	}
+	// 同时记录请求语言、auto 和百度实际检测出的语言，覆盖 auto 与明确语言之间的切换。
+	b.recent.setForRequests(response,
+		[3]string{q, sl, tl},
+		[3]string{q, "auto", tl},
+		[3]string{q, source, tl},
+	)
 	return response, nil
-}
-
-// cleanBaiduText 按类型移除上游 Google 兼容请求中的 HTML 内容。
-// 标签与实体分开处理，便于后续扩展其他百度专用清洗规则。
-func cleanBaiduText(q string) string {
-	q = baiduHTMLTagPattern.ReplaceAllString(q, "")
-	return baiduHTMLEntityPattern.ReplaceAllString(q, "")
 }
 
 // parseBaiduResponse 按百度响应类型解析成功或失败结果。

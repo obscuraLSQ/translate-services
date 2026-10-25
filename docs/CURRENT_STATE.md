@@ -1,12 +1,14 @@
 # Current State
 
-Last verified: 2026-10-22
+Last verified: 2026-10-24
 
 ## Implemented
 
 - `main.go` loads YAML/environment configuration, validates it, starts Echo, and performs signal-driven graceful shutdown.
 - `internal/server` exposes Google-compatible single-text and HTML document routes, `/translate_a/element.js`, `/healthz`, and Prometheus `/metrics`.
+- Failed single-text translation logs now include `requested_tl` and a whitespace-normalized, 120-rune `orig_summary`.
 - `internal/translator` defines the provider interface and factory with DeepLX and Baidu implementations; provider calls use contexts and HTTP timeouts.
+- The Baidu adapter performs idempotent HTML/tag/entity removal and whitespace normalization, then deduplicates identical cleaned `(q, sl, tl)` requests with a SHA-256 keyed, 45-second in-memory cache.
 - The Baidu adapter removes HTML tags (`<[^>]+>`) and named/numeric HTML entities (`&[a-zA-Z]+;|&#\\d+;`) before its size checks, signature, and upstream request.
 - `internal/cache` provides an optional Redis decorator with TTL-based keys, asynchronous writes, and graceful degradation when Redis is unavailable.
 - `internal/translation` builds compatible response/document structures; the `extension` directory contains a browser extension client.
@@ -24,6 +26,7 @@ Last verified: 2026-10-22
 ## Known Issues
 
 - `go test ./...` cannot currently start because the configured Go SDK is missing standard-library packages (`testing`, `net/http/httptest`) under `D:\\plugins\\sdk\\go\\src`.
+- Short-term duplicate suppression is process-local; it is not shared across multiple service instances.
 - Authentication and rate limiting are deployment concerns and are not built in.
 - DeepLX, Baidu, and Redis integration tests use mocks or local test doubles; live upstream availability is not verified by the unit suite.
 
@@ -32,5 +35,5 @@ Last verified: 2026-10-22
 - Start-up: `main.go`, `config.example.yaml`.
 - HTTP wiring: `internal/server/server.go`.
 - Provider contract/factory: `internal/translator/interface.go`, `internal/translator/factory.go`.
-- Baidu cleaning: `internal/translator/baidu.go`, `internal/translator/baidu_test.go`.
+- Baidu cleaning/deduplication: `internal/translator/baidu.go`, `internal/translator/baidu_text.go`, `internal/translator/baidu_recent_cache.go`, `internal/translator/baidu_test.go`.
 - Verification: `go test ./...`; memory validation: `python scripts/validate.py .`.

@@ -1,6 +1,6 @@
 # Architecture
 
-Last verified: 2026-10-22
+Last verified: 2026-10-24
 
 ## System Overview
 
@@ -26,7 +26,7 @@ The executable loads `config.Config`, creates a structured logger and `server.Se
 2. `server.New` creates the selected provider; when enabled, Redis wraps it in `CachedTranslationService`.
 3. Echo middleware applies recovery, request IDs, a 2 MB body limit, timeout, request logging, and Prometheus instrumentation.
 4. `/translate_a/single` validates `q`/`tl`, applies the configured model when needed, invokes the provider with a bounded context, and returns a `translation.Response`.
-5. The provider adapter calls its upstream API and maps the result into the shared response model. Cache hits bypass the upstream call; misses are written asynchronously with a TTL.
+5. The provider adapter calls its upstream API and maps the result into the shared response model. The optional Redis decorator handles long-lived translation caching; the Baidu adapter also performs provider-local, 45-second SHA-256 deduplication after text normalization. Cache hits bypass the upstream call; misses are written asynchronously with a TTL.
 
 ## Interfaces And Contracts
 

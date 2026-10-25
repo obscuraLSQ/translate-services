@@ -55,6 +55,9 @@ func TestCleanBaiduText(t *testing.T) {
 	if got, want := cleanBaiduText(input), "Helloworld"; got != want {
 		t.Fatalf("cleanBaiduText() = %q, want %q", got, want)
 	}
+	if got, want := cleanBaiduText("  hello   world  \n next  line "), "hello world\nnext line"; got != want {
+		t.Fatalf("cleanBaiduText() whitespace = %q, want %q", got, want)
+	}
 }
 
 func TestBaiduTranslatorCleansQueryBeforeUpstreamRequest(t *testing.T) {
@@ -75,6 +78,49 @@ func TestBaiduTranslatorCleansQueryBeforeUpstreamRequest(t *testing.T) {
 	}
 	if _, err := service.Translate(context.Background(), `<p>Hello&nbsp;<strong>world</strong>&#33;</p>`, "en", "zh", []string{"t"}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestBaiduTranslatorRecentCacheAvoidsDuplicateUpstreamRequest(t *testing.T) {
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		_, _ = w.Write([]byte(`{"from":"en","to":"zh","trans_result":[{"src":"hello world","dst":"你好"}]}`))
+	}))
+	defer server.Close()
+	service, err := NewBaiduTranslator(BaiduConfig{AppID: "app", AppKey: "key", BaseURL: server.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{"<p>hello</p>   world", "hello world"} {
+		if _, err := service.Translate(context.Background(), query, "EN", "zh-CN", []string{"t"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("upstream calls = %d, want 1", calls)
+	}
+}
+
+func TestBaiduTranslatorReusesAutoResultForDetectedSourceLanguage(t *testing.T) {
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		_, _ = w.Write([]byte(`{"from":"en","to":"zh","trans_result":[{"src":"hello","dst":"你好"}]}`))
+	}))
+	defer server.Close()
+	service, err := NewBaiduTranslator(BaiduConfig{AppID: "app", AppKey: "key", BaseURL: server.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Translate(context.Background(), "hello", "auto", "zh", []string{"t"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Translate(context.Background(), "hello", "en", "zh", []string{"t"}); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 {
+		t.Fatalf("upstream calls after auto -> en = %d, want 1", calls)
 	}
 }
 
