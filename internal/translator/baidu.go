@@ -122,21 +122,42 @@ func (b *BaiduTranslator) TranslateWithModel(ctx context.Context, q, sl, tl stri
 		return nil, errors.New("目标语言不能为空")
 	}
 
-	cacheKey := baiduRecentCacheKey(q, sl, tl)
-	if cached := b.recent.get(cacheKey); cached != nil {
-		return cached, nil
+	flight, owner := b.recent.beginFlight(q, sl, tl)
+	if !owner {
+		var result baiduTranslationResult
+		select {
+		case result = <-flight.done:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		if result.err != nil {
+			return nil, result.err
+		}
+		if baiduSourceMatches(result.response, sl) {
+			return cloneTranslationResponse(result.response), nil
+		}
+		// 不匹配：放弃共享结果，直接调百度，不再经过 beginFlight
+		return b.translateDirect(ctx, q, sl, tl, dt)
 	}
 
+	response, err := b.translateDirect(ctx, q, sl, tl, dt)
+	b.recent.finishFlight(q, tl, flight, response, err)
+	if err != nil {
+		return nil, err
+	}
+	return cloneTranslationResponse(response), nil
+}
+
+// translateDirect 直接调百度并构造 response，不参与 singleflight。
+func (b *BaiduTranslator) translateDirect(ctx context.Context, q, sl, tl string, dt []string) (*translation.Response, error) {
 	data, err := b.translate(ctx, q, sl, tl)
 	if err != nil {
 		return nil, err
 	}
-
 	result, err := parseBaiduResponse(data)
 	if err != nil {
 		return nil, fmt.Errorf("解析百度翻译响应失败: %w", err)
 	}
-
 	source := normalizeBaiduSource(result.From)
 	if source == "" {
 		source = normalizeBaiduSource(baiduLanguage(sl))
@@ -153,13 +174,12 @@ func (b *BaiduTranslator) TranslateWithModel(ctx context.Context, q, sl, tl stri
 			response.Sentences = append(response.Sentences, translation.Sentence{Orig: sentence.Src, Trans: sentence.Dst, Backend: 1})
 		}
 	}
-	// 同时记录请求语言、auto 和百度实际检测出的语言，覆盖 auto 与明确语言之间的切换。
-	b.recent.setForRequests(response,
-		[3]string{q, sl, tl},
-		[3]string{q, "auto", tl},
-		[3]string{q, source, tl},
-	)
 	return response, nil
+}
+
+func baiduSourceMatches(response *translation.Response, requested string) bool {
+	requested = baiduLanguage(requested)
+	return requested == "auto" || (response != nil && baiduLanguage(response.Src) == requested)
 }
 
 // parseBaiduResponse 按百度响应类型解析成功或失败结果。

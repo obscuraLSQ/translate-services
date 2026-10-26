@@ -8,7 +8,7 @@ Last verified: 2026-10-24
 - `internal/server` exposes Google-compatible single-text and HTML document routes, `/translate_a/element.js`, `/healthz`, and Prometheus `/metrics`.
 - Failed single-text translation logs now include `requested_tl` and a whitespace-normalized, 120-rune `orig_summary`.
 - `internal/translator` defines the provider interface and factory with DeepLX and Baidu implementations; provider calls use contexts and HTTP timeouts.
-- The Baidu adapter performs idempotent HTML/tag/entity removal and whitespace normalization, then deduplicates identical cleaned `(q, sl, tl)` requests with a SHA-256 keyed, 45-second in-memory cache.
+- The Baidu adapter performs idempotent HTML/tag/entity removal and whitespace normalization, then merges compatible in-flight requests, including `auto` with a matching detected source language. The outer Redis cache now receives cleaned-text and `auto`/detected-source aliases.
 - The Baidu adapter removes HTML tags (`<[^>]+>`) and named/numeric HTML entities (`&[a-zA-Z]+;|&#\\d+;`) before its size checks, signature, and upstream request.
 - `internal/cache` provides an optional Redis decorator with TTL-based keys, asynchronous writes, and graceful degradation when Redis is unavailable.
 - `internal/translation` builds compatible response/document structures; the `extension` directory contains a browser extension client.
@@ -26,7 +26,7 @@ Last verified: 2026-10-24
 ## Known Issues
 
 - `go test ./...` cannot currently start because the configured Go SDK is missing standard-library packages (`testing`, `net/http/httptest`) under `D:\\plugins\\sdk\\go\\src`.
-- Short-term duplicate suppression is process-local; it is not shared across multiple service instances.
+- In-flight request merging is process-local; it is not shared across multiple service instances. Completed duplicate results use the configured Redis cache when enabled. In-flight requests with incompatible explicit source languages are kept separate.
 - Authentication and rate limiting are deployment concerns and are not built in.
 - DeepLX, Baidu, and Redis integration tests use mocks or local test doubles; live upstream availability is not verified by the unit suite.
 

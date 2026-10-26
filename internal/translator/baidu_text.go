@@ -22,3 +22,12 @@ func cleanBaiduText(q string) string {
 	}
 	return strings.TrimSpace(strings.Join(lines, "\n"))
 }
+
+func (b *BaiduTranslator) CacheKeyVariants(q, sl, tl, model string) []CacheKeyVariant {
+	cleaned := cleanBaiduText(q)
+	variants := []CacheKeyVariant{{Text: cleaned, SourceLang: sl, TargetLang: tl, Model: model}}
+	if baiduLanguage(sl) != "auto" {
+		variants = append(variants, CacheKeyVariant{Text: cleaned, SourceLang: "auto", TargetLang: tl, Model: model})
+	}
+	return variants
+}

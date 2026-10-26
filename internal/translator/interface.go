@@ -31,6 +31,19 @@ type TranslationService interface {
 	IsAvailable() bool
 }
 
+// CacheKeyVariantProvider 可选地为外层缓存提供等价请求的 key 输入。
+// 例如百度可将清洗后的文本、auto 和检测出的源语言映射到同一结果。
+type CacheKeyVariantProvider interface {
+	CacheKeyVariants(q, sl, tl, model string) []CacheKeyVariant
+}
+
+type CacheKeyVariant struct {
+	Text       string
+	SourceLang string
+	TargetLang string
+	Model      string
+}
+
 // TranslationServiceConfig 翻译服务配置 (统一的配置接口喵)
 type TranslationServiceConfig struct {
 	APIKey  string // API 密钥

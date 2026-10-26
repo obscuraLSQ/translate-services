@@ -106,22 +106,22 @@ func (c *CachedTranslationService) TranslateWithModel(
 		return c.service.TranslateWithModel(ctx, q, sl, tl, dt, model)
 	}
 
-	// 生成缓存键
+	// 生成缓存键；provider 可提供清洗文本和跨语言别名。
 	serviceName := c.service.GetName()
-	key := c.keyGenerator.Generate(serviceName, q, sl, tl, model)
+	variants := c.cacheKeyVariants(q, sl, tl, model, nil)
 
 	// 尝试从缓存获取
-	if cached, err := c.getFromCache(ctx, key); err == nil && cached != nil {
-		c.logDebug().
-			Str("key", key).
-			Str("service", serviceName).
-			Msg("cache hit")
-		return c.buildResponseFromCache(cached), nil
+	for _, variant := range variants {
+		key := c.keyGenerator.Generate(serviceName, variant.Text, variant.SourceLang, variant.TargetLang, variant.Model)
+		if cached, err := c.getFromCache(ctx, key); err == nil && cached != nil {
+			c.logDebug().Str("key", key).Str("service", serviceName).Msg("cache hit")
+			return c.buildResponseFromCache(cached), nil
+		}
 	}
 
 	// 缓存未命中，调用翻译服务
 	c.logDebug().
-		Str("key", key).
+		Str("key", c.keyGenerator.Generate(serviceName, variants[0].Text, variants[0].SourceLang, variants[0].TargetLang, variants[0].Model)).
 		Str("service", serviceName).
 		Msg("cache miss, calling translation service")
 
@@ -131,9 +131,23 @@ func (c *CachedTranslationService) TranslateWithModel(
 	}
 
 	// 异步写入缓存（带超时控制，不阻塞响应喵～）
-	go c.saveToCacheWithTimeout(key, q, sl, tl, model, resp)
+	go c.saveToCacheWithTimeout(serviceName, q, sl, tl, model, resp)
 
 	return resp, nil
+}
+
+func (c *CachedTranslationService) cacheKeyVariants(q, sl, tl, model string, resp *translation.Response) []translator.CacheKeyVariant {
+	if provider, ok := c.service.(translator.CacheKeyVariantProvider); ok {
+		variants := provider.CacheKeyVariants(q, sl, tl, model)
+		if resp != nil && resp.Src != "" {
+			for _, variant := range variants {
+				variants = append(variants, translator.CacheKeyVariant{Text: variant.Text, SourceLang: resp.Src, TargetLang: variant.TargetLang, Model: variant.Model})
+				break
+			}
+		}
+		return variants
+	}
+	return []translator.CacheKeyVariant{{Text: q, SourceLang: sl, TargetLang: tl, Model: model}}
 }
 
 // GetName 返回服务名称
@@ -177,14 +191,17 @@ func (c *CachedTranslationService) getFromCache(ctx context.Context, key string)
 
 // saveToCacheWithTimeout 带超时控制的缓存保存 (修复: 添加超时控制喵～)
 func (c *CachedTranslationService) saveToCacheWithTimeout(
-	key, originalText, sourceLang, targetLang, model string,
+	serviceName, originalText, sourceLang, targetLang, model string,
 	resp *translation.Response,
 ) {
 	// 创建带超时的 context
 	ctx, cancel := context.WithTimeout(context.Background(), c.writeTimeout)
 	defer cancel()
 
-	c.saveToCache(ctx, key, originalText, sourceLang, targetLang, model, resp)
+	for _, variant := range c.cacheKeyVariants(originalText, sourceLang, targetLang, model, resp) {
+		key := c.keyGenerator.Generate(serviceName, variant.Text, variant.SourceLang, variant.TargetLang, variant.Model)
+		c.saveToCache(ctx, key, originalText, sourceLang, targetLang, model, resp)
+	}
 }
 
 // saveToCache 保存翻译结果到缓存

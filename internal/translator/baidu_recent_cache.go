@@ -1,63 +1,56 @@
 package translator
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"sync"
-	"time"
 
 	"github.com/XgzK/translate-services/internal/translation"
 )
 
-const baiduRecentCacheTTL = 45 * time.Second
-
-type recentBaiduTranslation struct {
-	response  *translation.Response
-	expiresAt time.Time
-}
-
-// recentBaiduCache 是百度 provider 的进程内短期去重缓存，避免个人部署中重复调用上游。
+// recentBaiduCache 合并百度 provider 的进行中请求，避免并发重复调用上游。
 type recentBaiduCache struct {
 	mu      sync.Mutex
-	entries map[string]recentBaiduTranslation
+	flights map[string]*baiduTranslationFlight
+}
+
+type baiduTranslationFlight struct {
+	source string
+	done   chan baiduTranslationResult
+}
+
+type baiduTranslationResult struct {
+	response *translation.Response
+	err      error
 }
 
 func newRecentBaiduCache() *recentBaiduCache {
-	return &recentBaiduCache{entries: make(map[string]recentBaiduTranslation)}
+	return &recentBaiduCache{flights: make(map[string]*baiduTranslationFlight)}
 }
 
-func baiduRecentCacheKey(q, sl, tl string) string {
-	hash := sha256.Sum256([]byte(q + "\x00" + baiduLanguage(sl) + "\x00" + baiduLanguage(tl)))
-	return hex.EncodeToString(hash[:])
+func baiduInFlightKey(q, tl string) string {
+	return q + "\x00" + baiduLanguage(tl)
 }
 
-func (c *recentBaiduCache) get(key string) *translation.Response {
+func (c *recentBaiduCache) beginFlight(q, sl, tl string) (*baiduTranslationFlight, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	entry, ok := c.entries[key]
-	if !ok {
-		return nil
+	key := baiduInFlightKey(q, tl)
+	if flight, ok := c.flights[key]; ok {
+		if flight.source == baiduLanguage(sl) || flight.source == "auto" || baiduLanguage(sl) == "auto" {
+			return flight, false
+		}
 	}
-	if time.Now().After(entry.expiresAt) {
-		delete(c.entries, key)
-		return nil
-	}
-	return cloneTranslationResponse(entry.response)
+	flight := &baiduTranslationFlight{source: baiduLanguage(sl), done: make(chan baiduTranslationResult, 1)}
+	c.flights[key] = flight
+	return flight, true
 }
 
-func (c *recentBaiduCache) set(key string, response *translation.Response) {
+func (c *recentBaiduCache) finishFlight(q, tl string, flight *baiduTranslationFlight, response *translation.Response, err error) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.entries[key] = recentBaiduTranslation{
-		response:  cloneTranslationResponse(response),
-		expiresAt: time.Now().Add(baiduRecentCacheTTL),
+	if c.flights[baiduInFlightKey(q, tl)] == flight {
+		delete(c.flights, baiduInFlightKey(q, tl))
 	}
-}
-
-func (c *recentBaiduCache) setForRequests(response *translation.Response, requests ...[3]string) {
-	for _, request := range requests {
-		c.set(baiduRecentCacheKey(request[0], request[1], request[2]), response)
-	}
+	c.mu.Unlock()
+	flight.done <- baiduTranslationResult{response: response, err: err}
 }
 
 func cloneTranslationResponse(response *translation.Response) *translation.Response {

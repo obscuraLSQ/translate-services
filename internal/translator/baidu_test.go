@@ -81,31 +81,29 @@ func TestBaiduTranslatorCleansQueryBeforeUpstreamRequest(t *testing.T) {
 	}
 }
 
-func TestBaiduTranslatorRecentCacheAvoidsDuplicateUpstreamRequest(t *testing.T) {
-	calls := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls++
-		_, _ = w.Write([]byte(`{"from":"en","to":"zh","trans_result":[{"src":"hello world","dst":"你好"}]}`))
-	}))
-	defer server.Close()
-	service, err := NewBaiduTranslator(BaiduConfig{AppID: "app", AppKey: "key", BaseURL: server.URL})
+func TestBaiduCacheKeyVariantsNormalizeCleanedAliases(t *testing.T) {
+	service, err := NewBaiduTranslator(BaiduConfig{AppID: "app", AppKey: "key"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, query := range []string{"<p>hello</p>   world", "hello world"} {
-		if _, err := service.Translate(context.Background(), query, "EN", "zh-CN", []string{"t"}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if calls != 1 {
-		t.Fatalf("upstream calls = %d, want 1", calls)
+	variants := service.CacheKeyVariants(`<p> hello </p>`, "en", "zh-CN", "")
+	if len(variants) != 2 || variants[0].Text != "hello" || variants[0].SourceLang != "en" || variants[1].SourceLang != "auto" {
+		t.Fatalf("unexpected cache key variants: %#v", variants)
 	}
 }
 
-func TestBaiduTranslatorReusesAutoResultForDetectedSourceLanguage(t *testing.T) {
+func TestBaiduTranslatorWaiterRechecksDetectedSourceLanguage(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
+		if calls == 1 {
+			close(started)
+			<-release
+			_, _ = w.Write([]byte(`{"from":"fr","to":"zh","trans_result":[{"src":"hello","dst":"你好"}]}`))
+			return
+		}
 		_, _ = w.Write([]byte(`{"from":"en","to":"zh","trans_result":[{"src":"hello","dst":"你好"}]}`))
 	}))
 	defer server.Close()
@@ -113,14 +111,27 @@ func TestBaiduTranslatorReusesAutoResultForDetectedSourceLanguage(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.Translate(context.Background(), "hello", "auto", "zh", []string{"t"}); err != nil {
+	firstDone := make(chan error, 1)
+	go func() {
+		_, err := service.Translate(context.Background(), "hello", "auto", "zh", []string{"t"})
+		firstDone <- err
+	}()
+	<-started
+	waiterDone := make(chan error, 1)
+	go func() {
+		_, err := service.Translate(context.Background(), "hello", "en", "zh", []string{"t"})
+		waiterDone <- err
+	}()
+	time.Sleep(10 * time.Millisecond)
+	close(release)
+	if err := <-firstDone; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.Translate(context.Background(), "hello", "en", "zh", []string{"t"}); err != nil {
+	if err := <-waiterDone; err != nil {
 		t.Fatal(err)
 	}
-	if calls != 1 {
-		t.Fatalf("upstream calls after auto -> en = %d, want 1", calls)
+	if calls != 2 {
+		t.Fatalf("upstream calls after mismatched auto result = %d, want 2", calls)
 	}
 }
 
@@ -155,11 +166,11 @@ func TestBaiduTranslatorRateLimit(t *testing.T) {
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"from":"en","to":"zh","trans_result":[{"src":"hello","dst":"你好"}]}`)), Header: make(http.Header)}, nil
 	})
 	finished := make(chan error, 3)
-	for range 3 {
-		go func() {
-			_, err := service.Translate(context.Background(), "hello", "en", "zh", nil)
+	for i := 0; i < 3; i++ {
+		go func(query string) {
+			_, err := service.Translate(context.Background(), query, "en", "zh", nil)
 			finished <- err
-		}()
+		}(fmt.Sprintf("hello-%d", i))
 	}
 	previous := <-starts
 	for range 2 {

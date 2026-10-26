@@ -9,7 +9,7 @@ This file records concise, meaningful changes. It is not a session transcript.
 - Initialized verified project memory for the Go translation gateway, providers, optional Redis cache, HTTP routes, and extension.
 - Added Baidu-specific upstream text cleaning for HTML tags and HTML entities.
 - Added target-language and bounded original-text summary fields to failed translation logs.
-- Added 45-second SHA-256 keyed in-memory suppression for repeated cleaned Baidu requests.
+- Added compatible in-flight request merging and connected cleaned-text, `auto`, and detected-source aliases to the configured Redis translation cache.
 
 ### Changed
 
