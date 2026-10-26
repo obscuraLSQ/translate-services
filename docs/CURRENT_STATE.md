@@ -8,7 +8,7 @@ Last verified: 2026-10-24
 - `internal/server` exposes Google-compatible single-text and HTML document routes, `/translate_a/element.js`, `/healthz`, and Prometheus `/metrics`.
 - Failed single-text translation logs now include `requested_tl` and a whitespace-normalized, 120-rune `orig_summary`.
 - `internal/translator` defines the provider interface and factory with DeepLX and Baidu implementations; provider calls use contexts and HTTP timeouts.
-- The Baidu adapter performs idempotent HTML/tag/entity removal and whitespace normalization, then merges compatible in-flight requests, including `auto` with a matching detected source language. The outer Redis cache now receives cleaned-text and `auto`/detected-source aliases.
+- The Baidu adapter performs idempotent HTML/tag/entity removal and whitespace normalization, then merges compatible in-flight requests, including `auto` with a matching detected source language. The outer Redis cache now receives cleaned-text and `auto`/detected-source aliases, and logs lookup, hit/miss, and write events with cache keys and semantic `origin`, `cross`, `detected`, or `alias` variant labels.
 - The Baidu adapter removes HTML tags (`<[^>]+>`) and named/numeric HTML entities (`&[a-zA-Z]+;|&#\\d+;`) before its size checks, signature, and upstream request.
 - `internal/cache` provides an optional Redis decorator with TTL-based keys, asynchronous writes, and graceful degradation when Redis is unavailable.
 - `internal/translation` builds compatible response/document structures; the `extension` directory contains a browser extension client.

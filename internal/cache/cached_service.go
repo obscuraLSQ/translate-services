@@ -3,6 +3,7 @@ package cache
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/XgzK/translate-services/internal/translation"
@@ -113,10 +114,24 @@ func (c *CachedTranslationService) TranslateWithModel(
 	// 尝试从缓存获取
 	for _, variant := range variants {
 		key := c.keyGenerator.Generate(serviceName, variant.Text, variant.SourceLang, variant.TargetLang, variant.Model)
+		c.logDebug().
+			Str("cache_event", "lookup").
+			Str("key", key).
+			Str("source_lang", variant.SourceLang).
+			Str("target_lang", variant.TargetLang).
+			Str("variant", cacheVariantName(variant, sl, nil)).
+			Msg("redis cache lookup")
 		if cached, err := c.getFromCache(ctx, key); err == nil && cached != nil {
 			c.logDebug().Str("key", key).Str("service", serviceName).Msg("cache hit")
 			return c.buildResponseFromCache(cached), nil
 		}
+		c.logDebug().
+			Str("cache_event", "miss").
+			Str("key", key).
+			Str("source_lang", variant.SourceLang).
+			Str("target_lang", variant.TargetLang).
+			Str("variant", cacheVariantName(variant, sl, nil)).
+			Msg("redis cache miss")
 	}
 
 	// 缓存未命中，调用翻译服务
@@ -145,9 +160,23 @@ func (c *CachedTranslationService) cacheKeyVariants(q, sl, tl, model string, res
 				break
 			}
 		}
-		return variants
+		return c.uniqueCacheKeyVariants(variants)
 	}
 	return []translator.CacheKeyVariant{{Text: q, SourceLang: sl, TargetLang: tl, Model: model}}
+}
+
+func (c *CachedTranslationService) uniqueCacheKeyVariants(variants []translator.CacheKeyVariant) []translator.CacheKeyVariant {
+	unique := make([]translator.CacheKeyVariant, 0, len(variants))
+	seen := make(map[string]struct{}, len(variants))
+	for _, variant := range variants {
+		key := c.keyGenerator.Generate("variant", variant.Text, variant.SourceLang, variant.TargetLang, variant.Model)
+		if _, exists := seen[key]; exists {
+			continue
+		}
+		seen[key] = struct{}{}
+		unique = append(unique, variant)
+	}
+	return unique
 }
 
 // GetName 返回服务名称
@@ -201,7 +230,29 @@ func (c *CachedTranslationService) saveToCacheWithTimeout(
 	for _, variant := range c.cacheKeyVariants(originalText, sourceLang, targetLang, model, resp) {
 		key := c.keyGenerator.Generate(serviceName, variant.Text, variant.SourceLang, variant.TargetLang, variant.Model)
 		c.saveToCache(ctx, key, originalText, sourceLang, targetLang, model, resp)
+		c.logDebug().
+			Str("cache_event", "write").
+			Str("key", key).
+			Str("source_lang", variant.SourceLang).
+			Str("target_lang", variant.TargetLang).
+			Str("variant", cacheVariantName(variant, sourceLang, resp)).
+			Msg("redis cache write scheduled")
 	}
+}
+
+func cacheVariantName(variant translator.CacheKeyVariant, requestedSource string, response *translation.Response) string {
+	source := strings.ToLower(strings.TrimSpace(variant.SourceLang))
+	requested := strings.ToLower(strings.TrimSpace(requestedSource))
+	if response != nil && strings.EqualFold(source, strings.TrimSpace(response.Src)) {
+		return "detected"
+	}
+	if source == requested {
+		return "origin"
+	}
+	if source == "auto" {
+		return "cross"
+	}
+	return "alias"
 }
 
 // saveToCache 保存翻译结果到缓存
