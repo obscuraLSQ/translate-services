@@ -43,3 +43,5 @@ Echo handles HTTP, middleware, and routing; `echoprometheus` exposes metrics; Ze
 ## Cross-Cutting Constraints
 
 Provider calls honor request context and configured timeouts. Baidu enforces upstream size and one-second pacing limits. Secrets are configuration inputs and must not be stored in project memory or source control.
+
+Request boundary: q is required and limited to 6000 Unicode characters; sl/tl are required and tl cannot be auto. server.max_body_bytes defaults to 131072 bytes. Optional server.access_token / ACCESS_TOKEN protects all routes except /healthz.

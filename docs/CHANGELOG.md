@@ -22,3 +22,5 @@ This file records concise, meaningful changes. It is not a session transcript.
 ### Fixed
 
 - Removed placeholder dates and example components from project memory.
+
+- Added request validation, configurable body byte limits and optional static Bearer-token authentication.

@@ -39,9 +39,11 @@ type Config struct {
 
 // ServerConfig 服务器配置 (超时与性能相关喵～)
 type ServerConfig struct {
-	RequestTimeout    int `yaml:"request_timeout"`    // 翻译请求超时 (秒)，默认 8
-	MiddlewareTimeout int `yaml:"middleware_timeout"` // 中间件超时 (秒)，默认 12
-	ShutdownTimeout   int `yaml:"shutdown_timeout"`   // 优雅停机超时 (秒)，默认 15
+	AccessToken       string `yaml:"access_token"`
+	MaxBodyBytes      int64  `yaml:"max_body_bytes"`
+	RequestTimeout    int    `yaml:"request_timeout"`    // 翻译请求超时 (秒)，默认 8
+	MiddlewareTimeout int    `yaml:"middleware_timeout"` // 中间件超时 (秒)，默认 12
+	ShutdownTimeout   int    `yaml:"shutdown_timeout"`   // 优雅停机超时 (秒)，默认 15
 }
 
 // TranslationConfig 翻译服务配置，service_type 用于一次性选择翻译厂商。
@@ -121,6 +123,13 @@ func (c *CacheConfig) GetWriteTimeout() time.Duration {
 		return 3 * time.Second
 	}
 	return time.Duration(c.WriteTimeout) * time.Second
+}
+
+func (c *ServerConfig) GetMaxBodyBytes() int64 {
+	if c.MaxBodyBytes <= 0 {
+		return 128 * 1024
+	}
+	return c.MaxBodyBytes
 }
 
 // GetRequestTimeout 获取翻译请求超时时间，返回秒数
@@ -264,6 +273,9 @@ func loadFromFile(cfg *Config) error {
 
 // applyEnvOverrides 应用环境变量覆盖，参数: 目标配置指针，返回: 无
 func applyEnvOverrides(cfg *Config) {
+	if v, ok := os.LookupEnv("ACCESS_TOKEN"); ok {
+		cfg.Server.AccessToken = strings.TrimSpace(v)
+	}
 	if v := strings.TrimSpace(os.Getenv("PORT")); v != "" {
 		cfg.Port = v
 	}

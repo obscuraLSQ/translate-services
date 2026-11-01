@@ -20,7 +20,7 @@ Translate Services is a Go HTTP service that exposes Google Translate-compatible
 
 - Implementing every translation provider; the factory currently supports DeepLX and Baidu only.
 - Persisting application data locally; Redis is an optional external cache.
-- Providing authentication, rate limiting, or TLS termination in this service.
+- Providing rate limiting or TLS termination in this service.
 
 ## Constraints
 
@@ -34,3 +34,5 @@ Translate Services is a Go HTTP service that exposes Google Translate-compatible
 - `go test ./...` passes.
 - A valid configuration starts an HTTP server on the configured port and serves `/translate_a/single`, `/translate_a/t`, `/healthz`, and `/metrics`.
 - Provider failures become bounded HTTP errors, and optional cache failures degrade to direct provider calls.
+
+Request boundary: q is required and limited to 6000 Unicode characters; sl/tl are required and tl cannot be auto. server.max_body_bytes defaults to 131072 bytes. Optional server.access_token / ACCESS_TOKEN protects all routes except /healthz.

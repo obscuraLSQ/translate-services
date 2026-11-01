@@ -27,7 +27,7 @@ Last verified: 2026-10-24
 
 - `go test ./...` cannot currently start because the configured Go SDK is missing standard-library packages (`testing`, `net/http/httptest`) under `D:\\plugins\\sdk\\go\\src`.
 - In-flight request merging is process-local; it is not shared across multiple service instances. Completed duplicate results use the configured Redis cache when enabled. In-flight requests with incompatible explicit source languages are kept separate.
-- Authentication and rate limiting are deployment concerns and are not built in.
+- Optional Bearer-token authentication is implemented; rate limiting remains a deployment concern.
 - DeepLX, Baidu, and Redis integration tests use mocks or local test doubles; live upstream availability is not verified by the unit suite.
 
 ## Active Entry Points
@@ -37,3 +37,5 @@ Last verified: 2026-10-24
 - Provider contract/factory: `internal/translator/interface.go`, `internal/translator/factory.go`.
 - Baidu cleaning/deduplication: `internal/translator/baidu.go`, `internal/translator/baidu_text.go`, `internal/translator/baidu_recent_cache.go`, `internal/translator/baidu_test.go`.
 - Verification: `go test ./...`; memory validation: `python scripts/validate.py .`.
+
+Request boundary: q is required and limited to 6000 Unicode characters; sl/tl are required and tl cannot be auto. server.max_body_bytes defaults to 131072 bytes. Optional server.access_token / ACCESS_TOKEN protects all routes except /healthz.

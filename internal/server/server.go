@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/labstack/echo-contrib/echoprometheus"
 	"github.com/labstack/echo/v4"
@@ -163,6 +164,13 @@ func (s *Server) translateHandler(c echo.Context) error {
 	clientIP := c.RealIP()
 	payload, err := s.decodeTranslateRequest(c)
 	if err != nil {
+		if errors.Is(err, echo.ErrStatusRequestEntityTooLarge) {
+			return echo.ErrStatusRequestEntityTooLarge
+		}
+		var sizeErr *http.MaxBytesError
+		if errors.As(err, &sizeErr) {
+			return echo.ErrStatusRequestEntityTooLarge
+		}
 		return BadRequestWithDetails(c, ErrCodeInvalidRequest, "invalid request payload", err.Error())
 	}
 
@@ -322,7 +330,8 @@ func (s *Server) configureMiddleware() {
 	s.echo.HidePort = true
 	s.echo.Use(middleware.Recover())
 	s.echo.Use(middleware.RequestID())
-	s.echo.Use(middleware.BodyLimit("2M"))
+	s.echo.Use(s.accessControl)
+	s.echo.Use(s.limitRequestBody)
 	s.echo.Use(middleware.TimeoutWithConfig(middleware.TimeoutConfig{
 		Timeout: time.Duration(s.config.Server.GetMiddlewareTimeout()) * time.Second,
 	}))
@@ -378,7 +387,11 @@ func (s *Server) decodeTranslateRequest(c echo.Context) (translateRequest, error
 			return payload, err
 		}
 	} else {
-		payload.Q = c.FormValue("q")
+		form, err := c.FormParams()
+		if err != nil {
+			return payload, err
+		}
+		payload.Q = form.Get("q")
 		payload.SL = c.FormValue("sl")
 		payload.TL = c.FormValue("tl")
 
@@ -399,5 +412,19 @@ func (s *Server) decodeTranslateRequest(c echo.Context) (translateRequest, error
 		}
 	}
 
+	payload.SL = strings.TrimSpace(payload.SL)
+	payload.TL = strings.TrimSpace(payload.TL)
+	if strings.TrimSpace(payload.Q) == "" {
+		return payload, errors.New("q 不能为空")
+	}
+	if utf8.RuneCountInString(payload.Q) > 6000 {
+		return payload, errors.New("q 超过6000个字符")
+	}
+	if payload.SL == "" {
+		return payload, errors.New("sl 不能为空")
+	}
+	if payload.TL == "" || strings.EqualFold(payload.TL, "auto") {
+		return payload, errors.New("tl 不能为空或 auto")
+	}
 	return payload, nil
 }
