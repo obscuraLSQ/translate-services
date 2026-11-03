@@ -9,11 +9,12 @@ import (
 type ServiceType string
 
 const (
-	ServiceTypeDeepLX ServiceType = "deeplx" // DeepLX 服务
-	ServiceTypeBaidu  ServiceType = "baidu"  // 百度翻译
-	ServiceTypeYoudao ServiceType = "youdao" // 有道翻译（预留）
-	ServiceTypeGoogle ServiceType = "google" // 谷歌翻译（预留）
-	ServiceTypeCustom ServiceType = "custom" // 自定义服务（预留）
+	ServiceTypeDeepLX   ServiceType = "deeplx"    // DeepLX 服务
+	ServiceTypeBaidu    ServiceType = "baidu"     // 百度翻译
+	ServiceTypeBaiduLLM ServiceType = "baidu_llm" // 百度大模型翻译
+	ServiceTypeYoudao   ServiceType = "youdao"    // 有道翻译（预留）
+	ServiceTypeGoogle   ServiceType = "google"    // 谷歌翻译（预留）
+	ServiceTypeCustom   ServiceType = "custom"    // 自定义服务（预留）
 )
 
 // TranslationServiceFactory 翻译服务工厂 (工厂模式：统一创建接口喵～)
@@ -49,6 +50,12 @@ func (f *TranslationServiceFactory) CreateService(
 		service, err := NewBaiduTranslator(config.Baidu)
 		if err != nil {
 			return nil, fmt.Errorf("创建百度翻译服务失败: %w", err)
+		}
+		return service, nil
+	case string(ServiceTypeBaiduLLM):
+		service, err := NewBaiduLLMTranslator(config.BaiduLLM)
+		if err != nil {
+			return nil, fmt.Errorf("创建百度大模型翻译服务失败: %w", err)
 		}
 		return service, nil
 
@@ -97,6 +104,7 @@ func (f *TranslationServiceFactory) GetSupportedServices() []ServiceType {
 	return []ServiceType{
 		ServiceTypeDeepLX,
 		ServiceTypeBaidu,
+		ServiceTypeBaiduLLM,
 		// ServiceTypeYoudao,
 		// ServiceTypeGoogle,
 	}
@@ -105,11 +113,12 @@ func (f *TranslationServiceFactory) GetSupportedServices() []ServiceType {
 // GetServiceInfo 获取服务描述，参数: 服务类型，返回: 描述字符串
 func (f *TranslationServiceFactory) GetServiceInfo(serviceType ServiceType) string {
 	info := map[ServiceType]string{
-		ServiceTypeDeepLX: "DeepLX - 由 LLM 驱动的高质量翻译服务，兼容 DeepL API",
-		ServiceTypeBaidu:  "百度翻译 - 百度机器翻译 API",
-		ServiceTypeYoudao: "有道翻译 - 网易旗下翻译服务（即将支持）",
-		ServiceTypeGoogle: "谷歌翻译 - Google 官方翻译服务（即将支持）",
-		ServiceTypeCustom: "自定义服务 - 支持自定义翻译接口（即将支持）",
+		ServiceTypeDeepLX:   "DeepLX - 由 LLM 驱动的高质量翻译服务，兼容 DeepL API",
+		ServiceTypeBaidu:    "百度翻译 - 百度机器翻译 API",
+		ServiceTypeBaiduLLM: "百度大模型翻译 API",
+		ServiceTypeYoudao:   "有道翻译 - 网易旗下翻译服务（即将支持）",
+		ServiceTypeGoogle:   "谷歌翻译 - Google 官方翻译服务（即将支持）",
+		ServiceTypeCustom:   "自定义服务 - 支持自定义翻译接口（即将支持）",
 	}
 
 	if desc, ok := info[serviceType]; ok {

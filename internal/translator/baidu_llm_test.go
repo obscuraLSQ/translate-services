@@ -1,0 +1,35 @@
+package translator
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestBaiduLLMTranslatorRequest(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer key" || r.Header.Get("X-API-Key") != "" || r.Header.Get("api-key") != "" {
+			t.Fatalf("unexpected API key headers")
+		}
+		body, _ := io.ReadAll(r.Body)
+		for _, want := range []string{`"appid":"app"`, `"q":"hello"`, `"from":"en"`, `"to":"zh"`, `"model_type":"llm"`, `"reference":"glossary"`} {
+			if !strings.Contains(string(body), want) {
+				t.Fatalf("request body %s missing %s", body, want)
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"trans_result":[{"src":"hello","dst":"你好"}]}`))
+	}))
+	defer ts.Close()
+	service, err := NewBaiduLLMTranslator(BaiduLLMConfig{AppID: "app", APIKey: "key", BaseURL: ts.URL, ModelType: "llm", Reference: "glossary"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := service.Translate(context.Background(), "hello", "en", "zh", []string{"t"})
+	if err != nil || len(resp.Sentences) != 1 || resp.Sentences[0].Trans != "你好" {
+		t.Fatalf("response = %#v, err=%v", resp, err)
+	}
+}

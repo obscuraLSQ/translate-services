@@ -48,19 +48,27 @@ type ServerConfig struct {
 
 // TranslationConfig 翻译服务配置，service_type 用于一次性选择翻译厂商。
 type TranslationConfig struct {
-	ServiceType string      `yaml:"service_type"`
-	APIKey      string      `yaml:"api_key"`
-	BaseURL     string      `yaml:"base_url"`
-	Model       string      `yaml:"model"`   // 默认使用的模型 (如: gpt-3.5-turbo, gemini-1.5-pro-latest 等)
-	Timeout     int         `yaml:"timeout"` // 翻译请求超时 (秒)，默认 10
-	Baidu       BaiduConfig `yaml:"baidu"`
+	ServiceType string         `yaml:"service_type"`
+	APIKey      string         `yaml:"api_key"`
+	BaseURL     string         `yaml:"base_url"`
+	Model       string         `yaml:"model"`   // 默认使用的模型 (如: gpt-3.5-turbo, gemini-1.5-pro-latest 等)
+	Timeout     int            `yaml:"timeout"` // 翻译请求超时 (秒)，默认 10
+	Baidu       BaiduConfig    `yaml:"baidu"`
+	BaiduLLM    BaiduLLMConfig `yaml:"baidu_llm"`
 }
 
 type BaiduConfig struct {
 	AppID         string `yaml:"app_id"`
 	AppKey        string `yaml:"app_key"`
 	NeedIntervene bool   `yaml:"need_intervene"`
-	BaseURL       string `yaml:"base_url"`
+}
+
+type BaiduLLMConfig struct {
+	AppID     string `yaml:"app_id"`
+	APIKey    string `yaml:"api_key"`
+	BaseURL   string `yaml:"base_url"`
+	ModelType string `yaml:"model_type"`
+	Reference string `yaml:"reference"`
 }
 
 // CacheConfig Redis 缓存配置 (提升性能，减少 API 调用喵～)
@@ -199,6 +207,10 @@ func validateTranslation(t *TranslationConfig) error {
 		if strings.TrimSpace(t.Baidu.AppID) == "" || strings.TrimSpace(t.Baidu.AppKey) == "" {
 			return fmt.Errorf("translation.baidu.app_id 或 app_key 未设置")
 		}
+	} else if strings.EqualFold(strings.TrimSpace(t.ServiceType), "baidu_llm") {
+		if strings.TrimSpace(t.BaiduLLM.AppID) == "" || strings.TrimSpace(t.BaiduLLM.APIKey) == "" || strings.TrimSpace(t.BaiduLLM.BaseURL) == "" {
+			return fmt.Errorf("translation.baidu_llm.app_id、api_key 或 base_url 未设置")
+		}
 	} else if strings.TrimSpace(t.APIKey) == "" {
 		return fmt.Errorf("translation.api_key 未设置")
 	}
@@ -321,8 +333,20 @@ func applyEnvOverrides(cfg *Config) {
 	if v := strings.TrimSpace(os.Getenv("BAIDU_NEED_INTERVENE")); v != "" {
 		cfg.Translation.Baidu.NeedIntervene = parseBool(v)
 	}
-	if v := strings.TrimSpace(os.Getenv("BAIDU_BASE_URL")); v != "" {
-		cfg.Translation.Baidu.BaseURL = v
+	if v := strings.TrimSpace(os.Getenv("BAIDU_LLM_API_KEY")); v != "" {
+		cfg.Translation.BaiduLLM.APIKey = v
+	}
+	if v := strings.TrimSpace(os.Getenv("BAIDU_LLM_APP_ID")); v != "" {
+		cfg.Translation.BaiduLLM.AppID = v
+	}
+	if v := strings.TrimSpace(os.Getenv("BAIDU_LLM_BASE_URL")); v != "" {
+		cfg.Translation.BaiduLLM.BaseURL = v
+	}
+	if v := strings.TrimSpace(os.Getenv("BAIDU_LLM_MODEL_TYPE")); v != "" {
+		cfg.Translation.BaiduLLM.ModelType = v
+	}
+	if v, ok := os.LookupEnv("BAIDU_LLM_REFERENCE"); ok {
+		cfg.Translation.BaiduLLM.Reference = v
 	}
 
 	// 缓存配置环境变量覆盖

@@ -29,12 +29,10 @@ const (
 
 // BaiduTranslator 百度翻译开放平台服务实现。
 type BaiduTranslator struct {
-	config      BaiduConfig
-	client      *http.Client
-	baseURL     string
-	requestGate chan struct{}
-	nextRequest time.Time
-	recent      *recentBaiduCache
+	config  BaiduConfig
+	client  *http.Client
+	baseURL string
+	baiduRuntime
 }
 
 // baiduSuccessResponse 百度翻译成功响应结构，参数: 无，返回: 无
@@ -90,11 +88,10 @@ func NewBaiduTranslator(config BaiduConfig) (*BaiduTranslator, error) {
 		baseURL = defaultBaiduBaseURL
 	}
 	return &BaiduTranslator{
-		config:      config,
-		client:      defaultHTTPClient(defaultBaiduClientTimeout),
-		baseURL:     baseURL,
-		requestGate: make(chan struct{}, 1),
-		recent:      newRecentBaiduCache(),
+		config:       config,
+		client:       defaultHTTPClient(defaultBaiduClientTimeout),
+		baseURL:      baseURL,
+		baiduRuntime: newBaiduRuntime(),
 	}, nil
 }
 
@@ -122,7 +119,7 @@ func (b *BaiduTranslator) TranslateWithModel(ctx context.Context, q, sl, tl stri
 		return nil, errors.New("目标语言不能为空")
 	}
 
-	flight, owner := b.recent.beginFlight(q, sl, tl)
+	flight, owner := b.beginFlight(q, sl, tl)
 	if !owner {
 		var result baiduTranslationResult
 		select {
@@ -141,7 +138,7 @@ func (b *BaiduTranslator) TranslateWithModel(ctx context.Context, q, sl, tl stri
 	}
 
 	response, err := b.translateDirect(ctx, q, sl, tl, dt)
-	b.recent.finishFlight(q, tl, flight, response, err)
+	b.finishFlight(q, tl, flight, response, err)
 	if err != nil {
 		return nil, err
 	}
@@ -158,9 +155,14 @@ func (b *BaiduTranslator) translateDirect(ctx context.Context, q, sl, tl string,
 	if err != nil {
 		return nil, fmt.Errorf("解析百度翻译响应失败: %w", err)
 	}
+	return buildBaiduResponse(result, q, sl, dt), nil
+}
+
+// buildBaiduResponse 将百度通用文本和大模型接口的统一 trans_result 响应转换为项目响应。
+func buildBaiduResponse(result *baiduSuccessResponse, original, requestedSource string, dt []string) *translation.Response {
 	source := normalizeBaiduSource(result.From)
 	if source == "" {
-		source = normalizeBaiduSource(baiduLanguage(sl))
+		source = normalizeBaiduSource(baiduLanguage(requestedSource))
 	}
 	response := &translation.Response{
 		Src: source,
@@ -174,7 +176,7 @@ func (b *BaiduTranslator) translateDirect(ctx context.Context, q, sl, tl string,
 			response.Sentences = append(response.Sentences, translation.Sentence{Orig: sentence.Src, Trans: sentence.Dst, Backend: 1})
 		}
 	}
-	return response, nil
+	return response
 }
 
 func baiduSourceMatches(response *translation.Response, requested string) bool {
@@ -206,50 +208,32 @@ func parseBaiduResponse(data []byte) (*baiduSuccessResponse, error) {
 	if err := json.Unmarshal(data, &success); err != nil {
 		return nil, err
 	}
+	if _, ok := fields["trans_result"]; !ok {
+		return nil, errors.New("百度翻译成功响应缺少 trans_result")
+	}
 	return &success, nil
 }
 
 // translate 调用百度开放平台通用文本翻译接口。
 func (b *BaiduTranslator) translate(ctx context.Context, q, sl, tl string) ([]byte, error) {
-	// 串行发送并控制请求间隔，等待期间允许上下文取消。
-	select {
-	case b.requestGate <- struct{}{}:
-		defer func() { <-b.requestGate }()
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-	timer := time.NewTimer(time.Until(b.nextRequest))
-	defer timer.Stop()
-	select {
-	case <-timer.C:
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-
 	salt := strconv.FormatInt(time.Now().UnixNano(), 10)
+	params := newBaiduTranslationParams(q, sl, tl)
 	values := url.Values{
-		"q":     {q},
-		"from":  {baiduLanguage(sl)},
-		"to":    {baiduLanguage(tl)},
+		"q":     {params.Q},
+		"from":  {params.From},
+		"to":    {params.To},
 		"appid": {b.config.AppID},
 		"salt":  {salt},
-		"sign":  {baiduSign(b.config.AppID, q, salt, b.config.AppKey)},
+		"sign":  {baiduSign(b.config.AppID, params.Q, salt, b.config.AppKey)},
 	}
 	if b.config.NeedIntervene {
 		values.Set("needIntervene", "1")
 	}
 
 	endpoint := b.baseURL + "/api/trans/vip/translate"
-	b.nextRequest = time.Now().Add(baiduRequestInterval)
-	statusCode, data, err := doHTTPWithContentType(ctx, b.client, http.MethodPost, endpoint, []byte(values.Encode()), "application/x-www-form-urlencoded")
+	data, err := b.doRequest(ctx, b.client, http.MethodPost, endpoint, []byte(values.Encode()), "application/x-www-form-urlencoded", nil)
 	if err != nil {
 		return nil, fmt.Errorf("请求百度翻译失败: %w", err)
-	}
-	if statusCode < http.StatusOK || statusCode >= http.StatusMultipleChoices {
-		return nil, fmt.Errorf("百度翻译返回 HTTP %d: %s", statusCode, strings.TrimSpace(string(data)))
 	}
 	return data, nil
 }

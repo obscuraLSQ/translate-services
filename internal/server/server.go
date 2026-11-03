@@ -131,8 +131,14 @@ func selectTranslationService(cfg *config.Config, deps *Dependencies) (translato
 			Timeout: cfg.Translation.Timeout,
 			Baidu: translator.BaiduConfig{
 				AppID: cfg.Translation.Baidu.AppID, AppKey: cfg.Translation.Baidu.AppKey,
-				NeedIntervene: cfg.Translation.Baidu.NeedIntervene, BaseURL: cfg.Translation.Baidu.BaseURL,
+				NeedIntervene: cfg.Translation.Baidu.NeedIntervene,
 			},
+			BaiduLLM: translator.BaiduLLMConfig{
+				AppID:     cfg.Translation.BaiduLLM.AppID,
+				APIKey:    cfg.Translation.BaiduLLM.APIKey,
+				BaseURL:   cfg.Translation.BaiduLLM.BaseURL,
+				ModelType: cfg.Translation.BaiduLLM.ModelType,
+				Reference: cfg.Translation.BaiduLLM.Reference},
 		},
 	)
 	if err != nil {

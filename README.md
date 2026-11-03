@@ -44,7 +44,12 @@ translation:
     app_id: ""
     app_key: ""
     need_intervene: false
-    base_url: "https://fanyi-api.baidu.com"
+  baidu_llm:            # 独立的大模型翻译配置，使用 API Key 鉴权
+    app_id: ""
+    api_key: ""
+    base_url: ""
+    model_type: ""
+    reference: ""
 ```
 
 百度通用文本翻译在单个服务进程内串行请求，间隔至少 1 秒；单次文本不超过 2000 个 Unicode 字符和 6000 字节。浏览器插件会拆分长文本，直接调用接口时请自行控制长度。详见[百度接口说明](docs/baidu-translation-api.md)。
@@ -60,7 +65,8 @@ translation:
 | `BAIDU_APP_ID` | 百度 AppID |
 | `BAIDU_APP_KEY` | 百度翻译开放平台 AppKey |
 | `BAIDU_NEED_INTERVENE` | 是否启用百度术语库（`true`/`false`） |
-| `BAIDU_BASE_URL` | 百度 API 基础地址 |
+| `BAIDU_LLM_APP_ID` / `BAIDU_LLM_API_KEY` / `BAIDU_LLM_BASE_URL` | 百度大模型翻译 AppID、API Key 与接口地址 |
+| `BAIDU_LLM_MODEL_TYPE` / `BAIDU_LLM_REFERENCE` | 百度大模型翻译自定义参数 |
 
 ## API 参考
 
@@ -75,7 +81,7 @@ translation:
 - **示例**：
 
 ```bash
-curl -X POST http://localhost:8080/translate_a/single \
+curl -X POST http://localhost:60024/translate_a/single \
   -H "Content-Type: application/json" \
   -d '{"q":"Hello","sl":"auto","tl":"zh-CN"}'
 ```
@@ -100,7 +106,7 @@ curl -X POST http://localhost:8080/translate_a/single \
 
 1. **启动本服务**  
    - 确保 `translation.api_key` 配置有效（DeepLX 侧要求）。  
-   - 执行 `go run .`（或部署后的可执行/容器）并确认监听端口，例如 `http://localhost:8080`。
+   - 执行 `go run .`（或部署后的可执行/容器）并确认监听端口，例如 `http://localhost:60024`。
 2. **在 IDE 中设置**  
    - 打开 *Settings/Preferences → Tools → Translation*。  
    - 提供商选择 **Google**，勾选或切换为 **自定义服务器/Custom API**。  
@@ -149,3 +155,11 @@ Redis 翻译缓存默认有效期为 3 天（`cache.ttl: "72h"`），缓存键�
 - 若放置在公网，建议额外接入认证/速率限制组件，防止滥用。
 
 > 欢迎基于该服务扩展更多翻译后端，只需实现 `TranslationService` 接口并注册即可。
+
+## 请求校验与访问控制
+
+q 必填且最多 6000 个 Unicode 字符；sl、tl 必填，tl 不允许 auto（不区分大小写），非法参数返回 400。百度仍限制 2000 字符/6000 字节。
+
+server.max_body_bytes 设置请求体最大字节数，默认 131072；包含编码开销，超限返回 413，无 Content-Length 同样受限。
+
+server.access_token 或环境变量 ACCESS_TOKEN 设置静态 token，环境变量优先。客户端发送 Authorization: Bearer <token>。非空 token 启用认证，除 /healthz 外所有接口均需认证，错误返回 401；留空不启用。token 不支持查询参数传递。

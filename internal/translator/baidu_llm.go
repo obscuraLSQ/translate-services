@@ -1,0 +1,110 @@
+package translator
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+
+	"github.com/XgzK/translate-services/internal/translation"
+)
+
+// BaiduLLMTranslator 调用百度大模型文本翻译接口。该适配器与 BaiduTranslator 完全独立。
+type BaiduLLMTranslator struct {
+	config BaiduLLMConfig
+	client *http.Client
+	baiduRuntime
+}
+
+func NewBaiduLLMTranslator(config BaiduLLMConfig) (*BaiduLLMTranslator, error) {
+	if strings.TrimSpace(config.AppID) == "" {
+		return nil, errors.New("百度大模型翻译 AppID 不能为空")
+	}
+	if strings.TrimSpace(config.APIKey) == "" {
+		return nil, errors.New("百度大模型翻译 API Key 不能为空")
+	}
+	if strings.TrimSpace(config.BaseURL) == "" {
+		return nil, errors.New("百度大模型翻译 URL 不能为空")
+	}
+	return &BaiduLLMTranslator{config: config, client: defaultHTTPClient(defaultBaiduClientTimeout), baiduRuntime: newBaiduRuntime()}, nil
+}
+
+func (b *BaiduLLMTranslator) Translate(ctx context.Context, q, sl, tl string, dt []string) (*translation.Response, error) {
+	return b.TranslateWithModel(ctx, q, sl, tl, dt, b.config.ModelType)
+}
+
+func (b *BaiduLLMTranslator) TranslateWithModel(ctx context.Context, q, sl, tl string, dt []string, model string) (*translation.Response, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	q = cleanBaiduText(q)
+	if len([]rune(q)) > maxBaiduQueryChars {
+		return nil, fmt.Errorf("百度翻译文本超过 %d 字符限制", maxBaiduQueryChars)
+	}
+	if len([]byte(q)) > maxBaiduQueryBytes {
+		return nil, fmt.Errorf("百度翻译文本超过 %d 字节限制", maxBaiduQueryBytes)
+	}
+	if strings.TrimSpace(q) == "" {
+		return nil, errors.New("翻译文本不能为空")
+	}
+	if strings.TrimSpace(tl) == "" {
+		return nil, errors.New("目标语言不能为空")
+	}
+	flight, owner := b.beginFlight(q, sl, tl)
+	if !owner {
+		select {
+		case result := <-flight.done:
+			if result.err != nil {
+				return nil, result.err
+			}
+			if baiduSourceMatches(result.response, sl) {
+				return cloneTranslationResponse(result.response), nil
+			}
+			// 源语言不匹配时放弃共享结果，直接调用百度大模型接口。
+			return b.translateDirect(ctx, q, sl, tl, dt, model)
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	response, err := b.translateDirect(ctx, q, sl, tl, dt, model)
+	b.finishFlight(q, tl, flight, response, err)
+	if err != nil {
+		return nil, err
+	}
+	return cloneTranslationResponse(response), nil
+}
+
+func (b *BaiduLLMTranslator) translateDirect(ctx context.Context, q, sl, tl string, dt []string, model string) (*translation.Response, error) {
+	params := newBaiduTranslationParams(q, sl, tl)
+	payload := map[string]string{"appid": b.config.AppID, "q": params.Q, "from": params.From, "to": params.To}
+	if model = strings.TrimSpace(model); model == "" {
+		model = strings.TrimSpace(b.config.ModelType)
+	}
+	if model != "" {
+		payload["model_type"] = model
+	}
+	if b.config.Reference != "" {
+		payload["reference"] = b.config.Reference
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return nil, fmt.Errorf("编码百度大模型翻译请求失败: %w", err)
+	}
+	data, err := b.doRequest(ctx, b.client, http.MethodPost, b.config.BaseURL, body, "application/json", map[string]string{
+		"Authorization": "Bearer " + b.config.APIKey,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("请求百度大模型翻译失败: %w", err)
+	}
+	result, err := parseBaiduResponse(data)
+	if err != nil {
+		return nil, fmt.Errorf("解析百度大模型翻译响应失败: %w", err)
+	}
+	return buildBaiduResponse(result, q, sl, dt), nil
+}
+func (b *BaiduLLMTranslator) GetName() string { return "BaiduLLM" }
+func (b *BaiduLLMTranslator) IsAvailable() bool {
+	return strings.TrimSpace(b.config.AppID) != "" && strings.TrimSpace(b.config.APIKey) != "" && strings.TrimSpace(b.config.BaseURL) != ""
+}
