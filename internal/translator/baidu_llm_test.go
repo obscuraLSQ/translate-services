@@ -33,3 +33,23 @@ func TestBaiduLLMTranslatorRequest(t *testing.T) {
 		t.Fatalf("response = %#v, err=%v", resp, err)
 	}
 }
+
+func TestBaiduLLMTranslatorMapsGoogleChineseCode(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if !strings.Contains(string(body), `"to":"zh"`) {
+			t.Fatalf("request body %s missing normalized Chinese target", body)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"trans_result":[{"src":"hello","dst":"你好"}]}`))
+	}))
+	defer ts.Close()
+
+	service, err := NewBaiduLLMTranslator(BaiduLLMConfig{AppID: "app", APIKey: "key", BaseURL: ts.URL, ModelType: "llm"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Translate(context.Background(), "hello", "en", "zh-CN", []string{"t"}); err != nil {
+		t.Fatalf("translate: %v", err)
+	}
+}

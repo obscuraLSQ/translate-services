@@ -336,6 +336,14 @@ func (s *Server) configureMiddleware() {
 	s.echo.HidePort = true
 	s.echo.Use(middleware.Recover())
 	s.echo.Use(middleware.RequestID())
+	// Authorization triggers a browser CORS preflight for KISS Translator.
+	// Handle the preflight before authentication, while the actual request
+	// still passes through accessControl below.
+	s.echo.Use(middleware.CORSWithConfig(middleware.CORSConfig{
+		AllowOrigins: []string{"*"},
+		AllowMethods: []string{http.MethodGet, http.MethodPost, http.MethodOptions},
+		AllowHeaders: []string{echo.HeaderOrigin, echo.HeaderContentType, echo.HeaderAccept, echo.HeaderAuthorization},
+	}))
 	s.echo.Use(s.accessControl)
 	s.echo.Use(s.limitRequestBody)
 	s.echo.Use(middleware.TimeoutWithConfig(middleware.TimeoutConfig{
@@ -377,6 +385,7 @@ func (s *Server) configureMiddleware() {
 // registerRoutes 注册路由，参数: 无（使用接收者），返回: 无
 func (s *Server) registerRoutes() {
 	s.echo.GET("/translate_a/element.js", s.elementHandler)
+	s.echo.GET("/translate_a/single", s.translateHandler)
 	s.echo.POST("/translate_a/single", s.translateHandler)
 	s.echo.POST("/translate_a/t", s.translateDocumentHandler)
 	s.echo.GET("/healthz", s.healthHandler)
@@ -388,7 +397,15 @@ func (s *Server) decodeTranslateRequest(c echo.Context) (translateRequest, error
 	var payload translateRequest
 	contentType := c.Request().Header.Get("Content-Type")
 
-	if strings.Contains(strings.ToLower(contentType), "application/json") {
+	if c.Request().Method == http.MethodGet {
+		payload.Q = c.QueryParam("q")
+		payload.SL = c.QueryParam("sl")
+		payload.TL = c.QueryParam("tl")
+		payload.DT = append(payload.DT, c.QueryParams()["dt"]...)
+		if payload.SL == "" {
+			payload.SL = "auto"
+		}
+	} else if strings.Contains(strings.ToLower(contentType), "application/json") {
 		if err := c.Bind(&payload); err != nil {
 			return payload, err
 		}

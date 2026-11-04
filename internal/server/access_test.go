@@ -32,6 +32,22 @@ func TestDecodeValidation(t *testing.T) {
 	}
 }
 
+func TestDecodeKissTranslatorGoogleRequest(t *testing.T) {
+	r := httptest.NewRequest(http.MethodGet, "/translate_a/single?client=gtx&dj=1&dt=t&ie=UTF-8&q=hello&tl=zh-CN", nil)
+	c := echo.New().NewContext(r, httptest.NewRecorder())
+
+	payload, err := (&Server{}).decodeTranslateRequest(c)
+	if err != nil {
+		t.Fatalf("decode request: %v", err)
+	}
+	if payload.Q != "hello" || payload.SL != "auto" || payload.TL != "zh-CN" {
+		t.Fatalf("unexpected payload: %+v", payload)
+	}
+	if len(payload.DT) != 1 || payload.DT[0] != "t" {
+		t.Fatalf("unexpected data types: %v", payload.DT)
+	}
+}
+
 func TestAccessAndBodyLimit(t *testing.T) {
 	for _, tt := range []struct {
 		auth, body string
@@ -57,5 +73,27 @@ func TestAccessAndBodyLimit(t *testing.T) {
 		if w.Code != tt.status {
 			t.Fatalf("got %d want %d", w.Code, tt.status)
 		}
+	}
+}
+
+func TestAuthorizationPreflightIsAllowed(t *testing.T) {
+	s := &Server{config: &config.Config{Server: config.ServerConfig{AccessToken: "test-token"}}}
+	e := echo.New()
+	s.echo = e
+	s.configureMiddleware()
+	s.registerRoutes()
+
+	r := httptest.NewRequest(http.MethodOptions, "/translate_a/single", nil)
+	r.Header.Set(echo.HeaderOrigin, "https://example.test")
+	r.Header.Set(echo.HeaderAccessControlRequestMethod, http.MethodGet)
+	r.Header.Set(echo.HeaderAccessControlRequestHeaders, echo.HeaderAuthorization)
+	w := httptest.NewRecorder()
+	e.ServeHTTP(w, r)
+
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("preflight status = %d, want %d", w.Code, http.StatusNoContent)
+	}
+	if w.Header().Get(echo.HeaderAccessControlAllowHeaders) == "" {
+		t.Fatal("preflight did not advertise allowed headers")
 	}
 }

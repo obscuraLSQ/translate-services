@@ -267,6 +267,9 @@ func baiduLanguage(code string) string {
 		return "jp"
 	case "ko":
 		return "kor"
+	case "nb", "no", "nn":
+		// Google/BCP-47 的挪威语代码映射为百度支持的 Norwegian 代码。
+		return "nor"
 	default:
 		return strings.ToLower(strings.TrimSpace(code))
 	}

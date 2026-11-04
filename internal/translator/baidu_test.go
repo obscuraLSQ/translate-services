@@ -283,3 +283,11 @@ func TestBaiduSign(t *testing.T) {
 		t.Fatalf("baiduSign() = %s, want %s", got, want)
 	}
 }
+
+func TestBaiduLanguageMapsNorwegianCodes(t *testing.T) {
+	for _, code := range []string{"nb", "no", "nn"} {
+		if got := baiduLanguage(code); got != "nor" {
+			t.Fatalf("baiduLanguage(%q) = %q, want nor", code, got)
+		}
+	}
+}

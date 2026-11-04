@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 
@@ -92,6 +93,10 @@ func (b *BaiduLLMTranslator) translateDirect(ctx context.Context, q, sl, tl stri
 	if err != nil {
 		return nil, fmt.Errorf("编码百度大模型翻译请求失败: %w", err)
 	}
+	// 发送前记录脱敏诊断字段，便于核对运行时配置；不记录 API Key 和原文。
+	log.Printf("百度大模型翻译请求: appid_present=%t from=%s to=%s model_type=%s base_url=%s",
+		strings.TrimSpace(b.config.AppID) != "", params.From, params.To, model, b.config.BaseURL)
+
 	data, err := b.doRequest(ctx, b.client, http.MethodPost, b.config.BaseURL, body, "application/json", map[string]string{
 		"Authorization": "Bearer " + b.config.APIKey,
 	})
