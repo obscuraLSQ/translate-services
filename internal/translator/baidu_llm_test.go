@@ -53,3 +53,16 @@ func TestBaiduLLMTranslatorMapsGoogleChineseCode(t *testing.T) {
 		t.Fatalf("translate: %v", err)
 	}
 }
+
+func TestBaiduLLMCacheKeyUsesConfiguredModel(t *testing.T) {
+	service, err := NewBaiduLLMTranslator(BaiduLLMConfig{
+		AppID: "app", APIKey: "key", BaseURL: "https://example.test", ModelType: "llm",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	variants := service.CacheKeyVariants("<b>hello</b>", "en", "zh", "")
+	if len(variants) != 1 || variants[0].Text != "hello" || variants[0].Model != "llm" {
+		t.Fatalf("cache variants = %#v", variants)
+	}
+}

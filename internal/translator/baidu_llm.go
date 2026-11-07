@@ -113,3 +113,10 @@ func (b *BaiduLLMTranslator) GetName() string { return "BaiduLLM" }
 func (b *BaiduLLMTranslator) IsAvailable() bool {
 	return strings.TrimSpace(b.config.AppID) != "" && strings.TrimSpace(b.config.APIKey) != "" && strings.TrimSpace(b.config.BaseURL) != ""
 }
+
+func (b *BaiduLLMTranslator) CacheKeyVariants(q, sl, tl, model string) []CacheKeyVariant {
+	if strings.TrimSpace(model) == "" {
+		model = strings.TrimSpace(b.config.ModelType)
+	}
+	return []CacheKeyVariant{{Text: cleanBaiduText(q), SourceLang: sl, TargetLang: tl, Model: model}}
+}

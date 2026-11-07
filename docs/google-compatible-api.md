@@ -1,6 +1,6 @@
 # `/translate_a/single` 谷歌兼容翻译接口
 
-本文档说明项目提供的 `POST /translate_a/single` 接口。接口对外使用谷歌翻译客户端常见的参数名和响应字段，服务端再根据 `translation.service_type` 配置选择百度、DeepLX 或其他翻译厂商。
+本文档说明项目提供的 `GET`/`POST /translate_a/single` 接口。接口对外使用谷歌翻译客户端常见的参数名和响应字段，服务端再根据 `translation.service_type` 配置选择百度、DeepLX 或其他翻译厂商。
 
 ## 请求
 
@@ -9,9 +9,8 @@
 | 项目 | 内容 |
 | --- | --- |
 | URL | `/translate_a/single` |
-| 方法 | `POST` |
-| JSON 类型 | `application/json` |
-| 表单类型 | `application/x-www-form-urlencoded` |
+| 方法 | `GET`、`POST` |
+| 请求类型 | GET 查询参数；POST JSON 或表单 |
 | 成功状态码 | `200 OK` |
 
 ### JSON 请求
@@ -30,6 +29,27 @@ Content-Type: application/json
 ```
 
 `dt` 是字符串数组。只需要普通翻译时可省略该字段，服务端会按 `["t"]` 处理。
+
+### KISS Translator Google 自定义接口
+
+在 KISS Translator 中使用 Google 自定义接口时，配置请求 URL 为 `http://<主机>:<端口>/translate_a/single?client=gtx&dj=1&dt=t&ie=UTF-8&q={{text}}&sl={{fromLang}}&tl={{toLang}}`。后端启用 `server.access_token` 后，Request Hook 需要把 KISS 接口的 Key 转成 Bearer 鉴权头：
+
+```js
+async (args, req = args.req) => {
+  const url = args.url.replace("{{text}}", encodeURIComponent(args.texts[0]));
+  const headers = { ...(req?.headers || {}) };
+  headers.Authorization = `Bearer ${args.key}`;
+  return { url, method: "GET", headers };
+};
+```
+
+将 KISS 接口配置中的 Key 设置为后端 `server.access_token`（或环境变量 `ACCESS_TOKEN`）的相同值。后端已允许带 `Authorization` 的跨域预检请求（OPTIONS），实际 GET 仍会严格校验 token。该请求使用 GET 查询参数，不发送请求体；缺少 `sl` 时服务端按 `auto` 处理。KISS Translator 的 Response Hook 可读取 `sentences[0].trans` 和 `src`：
+
+```js
+async ({ res }) => ({
+  translations: [[res?.sentences?.[0]?.trans || "", res?.src || ""]],
+});
+```
 
 ### 表单请求
 

@@ -1,10 +1,10 @@
 # Architecture
 
-Last verified: 2026-10-24
+Last verified: 2026-11-06
 
 ## System Overview
 
-The executable loads `config.Config`, creates a structured logger and `server.Server`, then starts an Echo HTTP server. The server selects one `translator.TranslationService` from the factory, optionally wraps it with the Redis cache decorator, and dispatches HTTP requests to translation or support handlers.
+The executable loads `config.Config`, creates a structured logger and `server.Server`, then starts an Echo HTTP server. The server selects a `translator.TranslationService`, optionally enables Baidu quota fallback, applies per-provider Redis caching, and dispatches HTTP requests.
 
 ## Components
 
@@ -15,18 +15,19 @@ The executable loads `config.Config`, creates a structured logger and `server.Se
 | HTTP server | Echo routes, middleware, request validation, error mapping | `internal/server` | Implemented |
 | Provider abstraction | Common interface and service factory | `internal/translator/interface.go`, `factory.go` | Implemented |
 | DeepLX adapter | JSON HTTP translation with retries and model support | `internal/translator/translator.go`, `google_adapter.go` | Implemented |
-| Baidu adapter | Signed form requests, language mapping, throttling/limits | `internal/translator/baidu.go` | Implemented |
+| Baidu adapter | Signed form requests, language mapping, throttling/limits | `internal/translator/baidu.go`, `baidu_runtime.go` | Implemented |
+| Baidu LLM adapter | API-key JSON requests with model and reference configuration, shared request merging/throttling | `internal/translator/baidu_llm.go`, `baidu_runtime.go` | Implemented |
+| Baidu fallback | Typed quota errors, monthly general-translation probe, LLM fallback | `internal/translator/baidu_fallback.go` | Implemented |
 | Cache decorator | Redis lookup/write around provider calls | `internal/cache` | Implemented |
 | Response model | Google-compatible translation/document payloads | `internal/translation` | Implemented |
-| Browser extension | Client UI, queueing, settings, content translation | `extension` | Implemented |
 
 ## Data Flow
 
 1. `main` loads `config.yaml` (or `CONFIG_FILE`) and applies environment overrides.
-2. `server.New` creates the selected provider; when enabled, Redis wraps it in `CachedTranslationService`.
+2. `server.New` creates the selected provider. With `baidu_fallback_enabled`, it composes general translation and LLM translation; Redis wraps each provider separately. The general-translation probe bypasses Redis.
 3. Echo middleware applies recovery, request IDs, a 2 MB body limit, timeout, request logging, and Prometheus instrumentation.
-4. `/translate_a/single` validates `q`/`tl`, applies the configured model when needed, invokes the provider with a bounded context, and returns a `translation.Response`.
-5. The provider adapter calls its upstream API and maps the result into the shared response model. The optional Redis decorator handles long-lived translation caching; the Baidu adapter normalizes text and merges compatible in-flight requests; the outer cache stores cleaned-text and language aliases. Cache hits bypass the upstream call; misses are written asynchronously with a TTL.
+4. `/translate_a/single` accepts Google-compatible GET query requests and POST JSON/form requests, validates `q`/`tl`, applies the configured model when needed, invokes the provider with a bounded context, and returns a `translation.Response`.
+5. The provider adapter maps upstream results into the shared response model. Baidu errors retain their business code. On general-translation `54004`, the fallback service uses the LLM until the next Beijing calendar month; one real request probes the general endpoint, restoring it only after a valid translation response. LLM `54004` is returned directly.
 
 ## Interfaces And Contracts
 
@@ -34,7 +35,7 @@ The executable loads `config.Config`, creates a structured logger and `server.Se
 
 ## Data And Storage
 
-The service has no local application database. Redis is optional and stores serialized translation results under provider/model-aware keys with a default 72-hour TTL. Cache connection or write failures are logged and do not fail the translation response.
+The service has no local application database. Redis is optional and stores provider/model-aware translations with a default 72-hour TTL. Cache failures degrade to direct calls. Fallback circuit state is process-local and is not persisted across restarts or instances.
 
 ## External Dependencies
 

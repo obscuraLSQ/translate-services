@@ -57,6 +57,10 @@ func New(cfg *config.Config, logger *zerolog.Logger, deps *Dependencies) (*Serve
 	if err != nil {
 		return nil, err
 	}
+	fallback, err := selectBaiduFallback(cfg, deps)
+	if err != nil {
+		return nil, err
+	}
 
 	if !service.IsAvailable() {
 		logger.Warn().Msg("翻译服务不可用，请检查 API 密钥")
@@ -85,14 +89,30 @@ func New(cfg *config.Config, logger *zerolog.Logger, deps *Dependencies) (*Serve
 				Str("addr", cfg.Cache.Addr).
 				Dur("ttl", cfg.Cache.GetTTL()).
 				Msg("Redis 缓存初始化完成")
-
-			// 包装翻译服务，添加缓存功能 (修复: 传入 logger 保持日志一致性喵～)
-			service = cache.NewCachedTranslationService(service, cacheInstance, cache.CachedServiceConfig{
-				TTL:     cfg.Cache.GetTTL(),
-				Enabled: true,
-			}, cache.WithLogger(logger))
-			logger.Info().Str("provider", service.GetName()).Msg("翻译服务已启用缓存")
 		}
+	}
+	withCache := func(provider translator.TranslationService) translator.TranslationService {
+		if cacheInstance == nil {
+			return provider
+		}
+		return cache.NewCachedTranslationService(provider, cacheInstance, cache.CachedServiceConfig{
+			TTL:     cfg.Cache.GetTTL(),
+			Enabled: true,
+		}, cache.WithLogger(logger))
+	}
+	if fallback != nil {
+		// 两个服务各用自己的缓存键；月度探测必须调用未缓存的通用翻译实例。
+		primary := service
+		service, err = translator.NewBaiduFallbackService(withCache(primary), primary, withCache(fallback))
+		if err != nil {
+			if cacheInstance != nil {
+				_ = cacheInstance.Close()
+			}
+			return nil, err
+		}
+		logger.Info().Str("provider", service.GetName()).Msg("百度额度降级已启用")
+	} else {
+		service = withCache(service)
 	}
 
 	e := echo.New()
@@ -110,6 +130,22 @@ func New(cfg *config.Config, logger *zerolog.Logger, deps *Dependencies) (*Serve
 	s.registerRoutes()
 
 	return s, nil
+}
+
+func selectBaiduFallback(cfg *config.Config, deps *Dependencies) (translator.TranslationService, error) {
+	if cfg.Translation.BaiduFallbackEnabled && (deps == nil || deps.TranslationService == nil) {
+		if !strings.EqualFold(cfg.Translation.ServiceType, string(translator.ServiceTypeBaidu)) {
+			return nil, errors.New("百度降级仅支持 service_type=baidu")
+		}
+		return translator.NewBaiduLLMTranslator(translator.BaiduLLMConfig{
+			AppID:     cfg.Translation.BaiduLLM.AppID,
+			APIKey:    cfg.Translation.BaiduLLM.APIKey,
+			BaseURL:   cfg.Translation.BaiduLLM.BaseURL,
+			ModelType: cfg.Translation.BaiduLLM.ModelType,
+			Reference: cfg.Translation.BaiduLLM.Reference,
+		})
+	}
+	return nil, nil
 }
 
 // selectTranslationService 选择翻译服务，参数: 配置和测试依赖，返回: 翻译服务实例或错误

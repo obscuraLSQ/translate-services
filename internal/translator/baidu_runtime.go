@@ -3,6 +3,7 @@ package translator
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -84,6 +85,11 @@ func (r *baiduRuntime) doRequest(ctx context.Context, client *http.Client, metho
 		return nil, err
 	}
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		_, apiErr := parseBaiduResponse(data)
+		var baiduErr *BaiduAPIError
+		if errors.As(apiErr, &baiduErr) {
+			return nil, fmt.Errorf("百度翻译返回 HTTP %d: %w", resp.StatusCode, baiduErr)
+		}
 		return nil, fmt.Errorf("百度翻译返回 HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(data)))
 	}
 	return data, nil

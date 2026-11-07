@@ -57,6 +57,9 @@ https://fanyi-api.baidu.com/api/trans/vip/translate?q=apple&from=en&to=zh&appid=
 
 错误响应通常包含 `error_code` 和 `error_msg`，例如签名错误为 `54001`。
 
+大模型翻译使用独立接口和 API Key 配置，不复用本节通用文本翻译的
+`app_id`/`app_key` 签名配置。
+
 ## 是否支持网页翻译
 
 ### 通用文本接口不支持直接保留 HTML
@@ -88,8 +91,9 @@ translation:
     app_id: "your-baidu-app-id"
     app_key: "your-baidu-app-key"
     need_intervene: false
-    base_url: "https://fanyi-api.baidu.com"
 ```
+
+通用文本翻译地址固定为百度开放平台官方地址，无需在 YAML 中配置。百度大模型翻译使用独立的 `translation.baidu_llm.app_id`、`base_url`、API Key、`model_type` 和 `reference` 配置；请求体中的 `appid` 使用该独立 AppID。
 
 `app_id`、`app_key` 用于生成每次请求的 `sign`；`need_intervene` 为 `true` 时会发送 `needIntervene=1`。
 

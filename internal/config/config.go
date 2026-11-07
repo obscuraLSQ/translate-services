@@ -48,13 +48,14 @@ type ServerConfig struct {
 
 // TranslationConfig 翻译服务配置，service_type 用于一次性选择翻译厂商。
 type TranslationConfig struct {
-	ServiceType string         `yaml:"service_type"`
-	APIKey      string         `yaml:"api_key"`
-	BaseURL     string         `yaml:"base_url"`
-	Model       string         `yaml:"model"`   // 默认使用的模型 (如: gpt-3.5-turbo, gemini-1.5-pro-latest 等)
-	Timeout     int            `yaml:"timeout"` // 翻译请求超时 (秒)，默认 10
-	Baidu       BaiduConfig    `yaml:"baidu"`
-	BaiduLLM    BaiduLLMConfig `yaml:"baidu_llm"`
+	BaiduFallbackEnabled bool           `yaml:"baidu_fallback_enabled"`
+	ServiceType          string         `yaml:"service_type"`
+	APIKey               string         `yaml:"api_key"`
+	BaseURL              string         `yaml:"base_url"`
+	Model                string         `yaml:"model"`   // 默认使用的模型 (如: gpt-3.5-turbo, gemini-1.5-pro-latest 等)
+	Timeout              int            `yaml:"timeout"` // 翻译请求超时 (秒)，默认 10
+	Baidu                BaiduConfig    `yaml:"baidu"`
+	BaiduLLM             BaiduLLMConfig `yaml:"baidu_llm"`
 }
 
 type BaiduConfig struct {
@@ -202,6 +203,14 @@ func validateTranslation(t *TranslationConfig) error {
 	if strings.TrimSpace(t.ServiceType) == "" {
 		return fmt.Errorf("translation.service_type 未设置")
 	}
+	if t.BaiduFallbackEnabled {
+		if !strings.EqualFold(strings.TrimSpace(t.ServiceType), "baidu") {
+			return fmt.Errorf("百度降级仅支持 translation.service_type=baidu")
+		}
+		if strings.TrimSpace(t.BaiduLLM.AppID) == "" || strings.TrimSpace(t.BaiduLLM.APIKey) == "" || strings.TrimSpace(t.BaiduLLM.BaseURL) == "" {
+			return fmt.Errorf("启用百度降级需要 translation.baidu_llm.app_id、api_key 和 base_url")
+		}
+	}
 
 	if strings.EqualFold(strings.TrimSpace(t.ServiceType), "baidu") {
 		if strings.TrimSpace(t.Baidu.AppID) == "" || strings.TrimSpace(t.Baidu.AppKey) == "" {
@@ -332,6 +341,9 @@ func applyEnvOverrides(cfg *Config) {
 	}
 	if v := strings.TrimSpace(os.Getenv("BAIDU_NEED_INTERVENE")); v != "" {
 		cfg.Translation.Baidu.NeedIntervene = parseBool(v)
+	}
+	if v := strings.TrimSpace(os.Getenv("BAIDU_FALLBACK_ENABLED")); v != "" {
+		cfg.Translation.BaiduFallbackEnabled = parseBool(v)
 	}
 	if v := strings.TrimSpace(os.Getenv("BAIDU_LLM_API_KEY")); v != "" {
 		cfg.Translation.BaiduLLM.APIKey = v

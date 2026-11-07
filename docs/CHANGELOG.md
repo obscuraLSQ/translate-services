@@ -6,6 +6,13 @@ This file records concise, meaningful changes. It is not a session transcript.
 
 ### Added
 
+- Added typed Baidu business errors and optional general-to-LLM fallback on `54004`; the first real request next Beijing calendar month probes the uncached general endpoint. LLM quota errors remain direct errors without a circuit breaker.
+- Isolated general and LLM translation caches during fallback and used the configured LLM model in cache keys.
+
+- Added Google-compatible GET query support to `/translate_a/single` for KISS Translator's custom Google interface; missing source language defaults to `auto`.
+- Documented the KISS Translator Request Hook with the backend's `Authorization: Bearer <token>` format.
+- Added CORS preflight handling so browser requests carrying `Authorization` are not rejected before Bearer authentication.
+- Fixed Baidu LLM translation for Google `zh-CN` requests by mapping the target language to Baidu's `zh` code.
 - Initialized verified project memory for the Go translation gateway, providers, optional Redis cache, HTTP routes, and extension.
 - Added Baidu-specific upstream text cleaning for HTML tags and HTML entities.
 - Added target-language and bounded original-text summary fields to failed translation logs.

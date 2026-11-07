@@ -81,6 +81,43 @@ func TestValidate(t *testing.T) {
 			},
 			wantErr: true,
 		},
+		{
+			name: "valid baidu fallback config",
+			cfg: Config{
+				Port: "8080",
+				Translation: TranslationConfig{
+					ServiceType:          "baidu",
+					BaiduFallbackEnabled: true,
+					Baidu:                BaiduConfig{AppID: "app", AppKey: "key"},
+					BaiduLLM:             BaiduLLMConfig{AppID: "app", APIKey: "key", BaseURL: "https://example.test"},
+				},
+			},
+			wantErr: false,
+		},
+		{
+			name: "baidu fallback requires llm credentials",
+			cfg: Config{
+				Port: "8080",
+				Translation: TranslationConfig{
+					ServiceType:          "baidu",
+					BaiduFallbackEnabled: true,
+					Baidu:                BaiduConfig{AppID: "app", AppKey: "key"},
+				},
+			},
+			wantErr: true,
+		},
+		{
+			name: "baidu fallback requires general text provider",
+			cfg: Config{
+				Port: "8080",
+				Translation: TranslationConfig{
+					ServiceType:          "baidu_llm",
+					BaiduFallbackEnabled: true,
+					BaiduLLM:             BaiduLLMConfig{AppID: "app", APIKey: "key", BaseURL: "https://example.test"},
+				},
+			},
+			wantErr: true,
+		},
 	}
 
 	for _, tt := range tests {
@@ -156,6 +193,7 @@ func TestLoadEnvOverrides(t *testing.T) {
 	t.Setenv("TRANSLATION_SERVICE", "custom")
 	t.Setenv("TRANSLATION_API_KEY", "sk-env")
 	t.Setenv("TRANSLATION_BASE_URL", "https://env.example.com")
+	t.Setenv("BAIDU_FALLBACK_ENABLED", "true")
 
 	cfg, err := Load()
 	if err != nil {
@@ -167,7 +205,8 @@ func TestLoadEnvOverrides(t *testing.T) {
 	}
 	if cfg.Translation.ServiceType != "custom" ||
 		cfg.Translation.APIKey != "sk-env" ||
-		cfg.Translation.BaseURL != "https://env.example.com" {
+		cfg.Translation.BaseURL != "https://env.example.com" ||
+		!cfg.Translation.BaiduFallbackEnabled {
 		t.Fatalf("环境变量未覆盖 translation 字段: %#v", cfg.Translation)
 	}
 }

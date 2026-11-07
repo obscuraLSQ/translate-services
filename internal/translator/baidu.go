@@ -54,6 +54,27 @@ type baiduErrorResponse struct {
 // baiduErrorCode 兼容百度接口将错误码返回为数字或数字字符串的情况。
 type baiduErrorCode int
 
+const (
+	BaiduCodeSuccess        = 52000
+	BaiduCodeQuotaExhausted = 54004
+)
+
+// BaiduAPIError 保留百度返回的业务错误码，供上层按类型判断。
+type BaiduAPIError struct {
+	Code    int
+	Message string
+}
+
+func (e *BaiduAPIError) Error() string {
+	return fmt.Sprintf("百度翻译失败 (%d): %s", e.Code, e.Message)
+}
+
+// IsBaiduQuotaExhausted 识别通用文本和大模型翻译共同使用的额度错误码。
+func IsBaiduQuotaExhausted(err error) bool {
+	var apiErr *BaiduAPIError
+	return errors.As(err, &apiErr) && apiErr.Code == BaiduCodeQuotaExhausted
+}
+
 // UnmarshalJSON 解析百度错误码，参数: JSON 数据，返回: 解析错误。
 func (c *baiduErrorCode) UnmarshalJSON(data []byte) error {
 	if string(data) == "null" || len(data) == 0 {
@@ -201,15 +222,22 @@ func parseBaiduResponse(data []byte) (*baiduSuccessResponse, error) {
 				return nil, err
 			}
 		}
-		return nil, fmt.Errorf("百度翻译失败 (%d): %s", failure.ErrorCode, failure.ErrorMsg)
+		if int(failure.ErrorCode) != BaiduCodeSuccess {
+			return nil, &BaiduAPIError{Code: int(failure.ErrorCode), Message: failure.ErrorMsg}
+		}
 	}
 
 	var success baiduSuccessResponse
 	if err := json.Unmarshal(data, &success); err != nil {
 		return nil, err
 	}
-	if _, ok := fields["trans_result"]; !ok {
-		return nil, errors.New("百度翻译成功响应缺少 trans_result")
+	if len(success.TransResult) == 0 {
+		return nil, errors.New("百度翻译成功响应缺少有效 trans_result")
+	}
+	for _, sentence := range success.TransResult {
+		if strings.TrimSpace(sentence.Dst) == "" {
+			return nil, errors.New("百度翻译成功响应包含空译文")
+		}
 	}
 	return &success, nil
 }
