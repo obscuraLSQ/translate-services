@@ -2,10 +2,33 @@
 
 Add new records at the top. Keep old records and mark replaced decisions as `Superseded`.
 
+## ADR-003: Cascade General Translation Through NMT Before LLM
+
+- Date: 2026-11-07
+- Status: Accepted; supersedes ADR-002
+
+### Context
+
+The model endpoint also supports machine translation via `model_type=nmt`. The required quota fallback order is general text, then nmt, then llm.
+
+### Decision
+
+Nest the existing monthly fallback service twice. General text and nmt each trip only on `54004`, keep independent process-local state and use their first eligible real request next Beijing calendar month as an uncached probe. Restore priority only on valid translation data. Final llm errors return directly.
+
+Use independent adapter instances and caches for the three tiers. Pin the second and third tiers to nmt and llm so request/configuration overrides cannot collapse the chain. Direct provider mode keeps its existing model selection.
+
+### Rationale
+
+Reusing the state machine preserves single-probe concurrency and cancellation behavior without duplicating monthly scheduling. Independent adapters prevent cross-model request merging; model-aware keys prevent cross-model cache hits.
+
+### Consequences
+
+Both exhausted tiers may be probed sequentially on a request after the month boundary. Lower tiers are probed only when routing reaches them. State remains process-local; each adapter retains the shared 10 QPS policy.
+
 ## ADR-002: Probe Baidu General Translation On The Next Calendar Month
 
 - Date: 2026-11-06
-- Status: Accepted
+- Status: Superseded by ADR-003
 
 ### Context
 

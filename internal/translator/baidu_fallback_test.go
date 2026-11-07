@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -45,6 +46,72 @@ func fallbackResponse(value string) *translation.Response {
 func translateFallback(t *testing.T, service *BaiduFallbackService) (*translation.Response, error) {
 	t.Helper()
 	return service.Translate(context.Background(), "hello", "en", "zh", []string{"t"})
+}
+
+func TestBaiduFallbackReturnsErrorOnProviderPanic(t *testing.T) {
+	for _, stage := range []string{"primary", "probe", "fallback_after_quota", "fallback_open"} {
+		for _, panicCase := range []struct {
+			name  string
+			value any
+		}{
+			{name: "string", value: "provider crashed"},
+			{name: "error", value: errors.New("provider crashed")},
+		} {
+			t.Run(stage+"/"+panicCase.name, func(t *testing.T) {
+				defer func() {
+					if r := recover(); r != nil {
+						t.Fatalf("provider panic escaped: %v", r)
+					}
+				}()
+				success := func() (*translation.Response, error) { return fallbackResponse("ok"), nil }
+				crash := func() (*translation.Response, error) { panic(panicCase.value) }
+				primary := &fallbackTestProvider{fn: success}
+				probe := &fallbackTestProvider{fn: success}
+				llm := &fallbackTestProvider{fn: success}
+				service, err := NewBaiduFallbackService(primary, probe, llm)
+				if err != nil {
+					t.Fatal(err)
+				}
+				now := time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC)
+				service.now = func() time.Time { return now }
+				switch stage {
+				case "primary":
+					primary.fn = crash
+				case "probe":
+					service.exhausted = true
+					service.nextProbe = now
+					probe.fn = crash
+				case "fallback_after_quota":
+					primary.fn = func() (*translation.Response, error) {
+						return nil, &BaiduAPIError{Code: BaiduCodeQuotaExhausted, Message: "quota"}
+					}
+					llm.fn = crash
+				case "fallback_open":
+					service.exhausted = true
+					service.nextProbe = nextBaiduQuotaMonth(now)
+					llm.fn = crash
+				}
+
+				response, err := translateFallback(t, service)
+				if response != nil || err == nil || !strings.Contains(err.Error(), "翻译服务 panic: provider crashed") {
+					t.Fatalf("response=%v err=%v, want nil response and explicit panic error", response, err)
+				}
+				if service.probing {
+					t.Fatal("panic must not leave a probe in progress")
+				}
+				if stage == "probe" {
+					if !service.exhausted || !service.nextProbe.Equal(now) {
+						t.Fatal("panic must preserve the circuit and probe schedule")
+					}
+					probe.fn = success
+					response, err = translateFallback(t, service)
+					if err != nil || response == nil || service.exhausted || service.probing || probe.callCount() != 2 {
+						t.Fatalf("probe retry response=%v err=%v exhausted=%v probing=%v calls=%d", response, err, service.exhausted, service.probing, probe.callCount())
+					}
+				}
+			})
+		}
+	}
 }
 
 func TestBaiduAPIErrorCodes(t *testing.T) {

@@ -101,9 +101,8 @@ func New(cfg *config.Config, logger *zerolog.Logger, deps *Dependencies) (*Serve
 		}, cache.WithLogger(logger))
 	}
 	if fallback != nil {
-		// 两个服务各用自己的缓存键；月度探测必须调用未缓存的通用翻译实例。
-		primary := service
-		service, err = translator.NewBaiduFallbackService(withCache(primary), primary, withCache(fallback))
+		// 每层独立缓存；通用文本和 nmt 的月度探测均使用未缓存实例。
+		service, err = newBaiduFallbackChain(service, fallback, withCache)
 		if err != nil {
 			if cacheInstance != nil {
 				_ = cacheInstance.Close()
@@ -132,18 +131,41 @@ func New(cfg *config.Config, logger *zerolog.Logger, deps *Dependencies) (*Serve
 	return s, nil
 }
 
-func selectBaiduFallback(cfg *config.Config, deps *Dependencies) (translator.TranslationService, error) {
+type baiduFallbackServices struct {
+	nmt translator.TranslationService
+	llm translator.TranslationService
+}
+
+func newBaiduFallbackChain(primary translator.TranslationService, tiers *baiduFallbackServices, withCache func(translator.TranslationService) translator.TranslationService) (*translator.BaiduFallbackService, error) {
+	nmt, err := translator.NewBaiduNMTFallbackService(withCache(tiers.nmt), tiers.nmt, withCache(tiers.llm))
+	if err != nil {
+		return nil, err
+	}
+	return translator.NewBaiduFallbackService(withCache(primary), primary, nmt)
+}
+
+func selectBaiduFallback(cfg *config.Config, deps *Dependencies) (*baiduFallbackServices, error) {
 	if cfg.Translation.BaiduFallbackEnabled && (deps == nil || deps.TranslationService == nil) {
 		if !strings.EqualFold(cfg.Translation.ServiceType, string(translator.ServiceTypeBaidu)) {
 			return nil, errors.New("百度降级仅支持 service_type=baidu")
 		}
-		return translator.NewBaiduLLMTranslator(translator.BaiduLLMConfig{
+		modelConfig := translator.BaiduLLMConfig{
 			AppID:     cfg.Translation.BaiduLLM.AppID,
 			APIKey:    cfg.Translation.BaiduLLM.APIKey,
 			BaseURL:   cfg.Translation.BaiduLLM.BaseURL,
-			ModelType: cfg.Translation.BaiduLLM.ModelType,
+			ModelType: "nmt",
 			Reference: cfg.Translation.BaiduLLM.Reference,
-		})
+		}
+		nmt, err := translator.NewBaiduLLMTranslator(modelConfig)
+		if err != nil {
+			return nil, err
+		}
+		modelConfig.ModelType = "llm"
+		llm, err := translator.NewBaiduLLMTranslator(modelConfig)
+		if err != nil {
+			return nil, err
+		}
+		return &baiduFallbackServices{nmt: nmt, llm: llm}, nil
 	}
 	return nil, nil
 }

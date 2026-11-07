@@ -1,6 +1,6 @@
 # Architecture
 
-Last verified: 2026-11-06
+Last verified: 2026-11-07
 
 ## System Overview
 
@@ -17,17 +17,17 @@ The executable loads `config.Config`, creates a structured logger and `server.Se
 | DeepLX adapter | JSON HTTP translation with retries and model support | `internal/translator/translator.go`, `google_adapter.go` | Implemented |
 | Baidu adapter | Signed form requests, language mapping, throttling/limits | `internal/translator/baidu.go`, `baidu_runtime.go` | Implemented |
 | Baidu LLM adapter | API-key JSON requests with model and reference configuration, shared request merging/throttling | `internal/translator/baidu_llm.go`, `baidu_runtime.go` | Implemented |
-| Baidu fallback | Typed quota errors, monthly general-translation probe, LLM fallback | `internal/translator/baidu_fallback.go` | Implemented |
+| Baidu fallback | Nested general -> nmt -> llm routing, independent monthly machine-tier probes | `internal/translator/baidu_fallback.go` | Implemented |
 | Cache decorator | Redis lookup/write around provider calls | `internal/cache` | Implemented |
 | Response model | Google-compatible translation/document payloads | `internal/translation` | Implemented |
 
 ## Data Flow
 
 1. `main` loads `config.yaml` (or `CONFIG_FILE`) and applies environment overrides.
-2. `server.New` creates the selected provider. With `baidu_fallback_enabled`, it composes general translation and LLM translation; Redis wraps each provider separately. The general-translation probe bypasses Redis.
+2. `server.New` creates the selected provider. With `baidu_fallback_enabled`, it nests two `BaiduFallbackService` instances: general text -> nmt -> llm. General, nmt and llm use separate adapter instances and cache decorators. Both machine-tier probes bypass Redis. Model-layer calls are pinned to `nmt` and `llm` even when request/configuration specifies another model; direct provider mode preserves model selection.
 3. Echo middleware applies recovery, request IDs, a 2 MB body limit, timeout, request logging, and Prometheus instrumentation.
 4. `/translate_a/single` accepts Google-compatible GET query requests and POST JSON/form requests, validates `q`/`tl`, applies the configured model when needed, invokes the provider with a bounded context, and returns a `translation.Response`.
-5. The provider adapter maps upstream results into the shared response model. Baidu errors retain their business code. On general-translation `54004`, the fallback service uses the LLM until the next Beijing calendar month; one real request probes the general endpoint, restoring it only after a valid translation response. LLM `54004` is returned directly.
+5. The provider adapter maps upstream results into the shared response model. `54004` trips the current machine tier and advances to the next tier. General text and nmt each track their own quota state. The first eligible real request next Beijing calendar month probes the exhausted tier without Redis; only valid translation results restore priority. A healthy higher tier prevents lower tiers from being called or probed until needed. Failed non-context probes defer until another month; cancellation, deadline and panic allow retry. Final llm errors return without another circuit breaker.
 
 ## Interfaces And Contracts
 
@@ -43,6 +43,6 @@ Echo handles HTTP, middleware, and routing; `echoprometheus` exposes metrics; Ze
 
 ## Cross-Cutting Constraints
 
-Provider calls honor request context and configured timeouts. Baidu enforces upstream size and one-second pacing limits. Secrets are configuration inputs and must not be stored in project memory or source control.
+Provider calls honor request context and configured timeouts. Baidu enforces upstream size limits and serializes requests per adapter instance, with a shared 100 ms minimum interval policy for both general and LLM translation. Secrets are configuration inputs and must not be stored in project memory or source control.
 
 Request boundary: q is required and limited to 6000 Unicode characters; sl/tl are required and tl cannot be auto. server.max_body_bytes defaults to 131072 bytes. Optional server.access_token / ACCESS_TOKEN protects all routes except /healthz.

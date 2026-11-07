@@ -24,7 +24,7 @@ const (
 	defaultBaiduClientTimeout = 10 * time.Second
 	maxBaiduQueryBytes        = 6000
 	maxBaiduQueryChars        = 2000
-	baiduRequestInterval      = time.Second
+	baiduRequestInterval      = 100 * time.Millisecond
 )
 
 // BaiduTranslator 百度翻译开放平台服务实现。

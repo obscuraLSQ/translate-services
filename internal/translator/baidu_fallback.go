@@ -10,28 +10,26 @@ import (
 	"github.com/XgzK/translate-services/internal/translation"
 )
 
-/**
-主要翻译服务使用百度文本翻译,只在百度文本翻译月度额度耗尽后切换为模型翻译作为兜底
-*/
-
-// BaiduFallbackService 仅对通用文本翻译的额度错误熔断；大模型始终直接调用。
+// BaiduFallbackService 对当前层的额度错误按月熔断，并调用下一层兜底。
 type BaiduFallbackService struct {
-	primary      TranslationService //通用文本翻译
-	primaryProbe TranslationService //探测用的通用翻译,绕过缓存
-	fallback     TranslationService //模型翻译兜底
-	now          func() time.Time
+	primary       TranslationService
+	primaryProbe  TranslationService // 探测必须绕过缓存
+	fallback      TranslationService
+	primaryModel  string // 非空时固定当前层模型
+	fallbackModel string // 非空时固定下一层模型
+	now           func() time.Time
 
 	mu        sync.Mutex
-	exhausted bool  //通用翻译额度是否已经耗尽
-	probing   bool  //是否在进行阅读探测
+	exhausted bool      // 当前层额度是否已经耗尽
+	probing   bool      // 是否正在探测
 	nextProbe time.Time //下次探测时间点
 }
 
-// NewBaiduFallbackService 创建通用翻译优先、大模型降级的服务。
-// primaryProbe 必须绕过缓存，确保月度探测确实到达通用翻译接口。
+// NewBaiduFallbackService 创建按月探测的百度降级服务，可嵌套构成多级降级。
+// primaryProbe 必须绕过缓存，确保月度探测确实到达上游接口。
 func NewBaiduFallbackService(primary, primaryProbe, fallback TranslationService) (*BaiduFallbackService, error) {
 	if primary == nil || primaryProbe == nil || fallback == nil {
-		return nil, errors.New("百度降级服务需要通用翻译、探测和大模型翻译实例")
+		return nil, errors.New("百度降级服务需要当前层、探测和下一层翻译实例")
 	}
 	return &BaiduFallbackService{
 		primary:      primary,
@@ -41,37 +39,56 @@ func NewBaiduFallbackService(primary, primaryProbe, fallback TranslationService)
 	}, nil
 }
 
+// NewBaiduNMTFallbackService 固定使用 nmt 优先、llm 兜底，忽略请求的模型覆盖。
+func NewBaiduNMTFallbackService(nmt, nmtProbe, llm TranslationService) (*BaiduFallbackService, error) {
+	service, err := NewBaiduFallbackService(nmt, nmtProbe, llm)
+	if err != nil {
+		return nil, err
+	}
+	service.primaryModel = "nmt"
+	service.fallbackModel = "llm"
+	return service, nil
+}
+
 func (b *BaiduFallbackService) Translate(ctx context.Context, q, sl, tl string, dt []string) (*translation.Response, error) {
 	return b.TranslateWithModel(ctx, q, sl, tl, dt, "")
 }
 
-func (b *BaiduFallbackService) TranslateWithModel(ctx context.Context, q, sl, tl string, dt []string, model string) (*translation.Response, error) {
+func (b *BaiduFallbackService) TranslateWithModel(ctx context.Context, q, sl, tl string, dt []string, model string) (response *translation.Response, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			response = nil
+			err = fmt.Errorf("翻译服务 panic: %v", r)
+		}
+	}()
+
 	primary, probe := b.choosePrimary()
+	fallbackModel := model
+	if b.fallbackModel != "" {
+		fallbackModel = b.fallbackModel
+	}
 	if !primary {
-		return b.fallback.TranslateWithModel(ctx, q, sl, tl, dt, model)
+		return b.fallback.TranslateWithModel(ctx, q, sl, tl, dt, fallbackModel)
 	}
 
 	if probe {
-		defer func(){
+		defer func() {
 			b.mu.Lock()
-			b.probing=false
+			b.probing = false
 			b.mu.Unlock()
 		}()
 	}
-
-	defer func(){
-		if r := recover(); r != nil {
-			_ = fmt.Errorf("翻译服务 panic: %v", r)
-		}
-	}()
 
 	service := b.primary
 	if probe {
 		service = b.primaryProbe
 	}
-	response, err := service.TranslateWithModel(ctx, q, sl, tl, dt, model)
+	if b.primaryModel != "" {
+		model = b.primaryModel
+	}
+	response, err = service.TranslateWithModel(ctx, q, sl, tl, dt, model)
 	if err == nil && response == nil {
-		err = errors.New("百度通用翻译返回空响应")
+		err = errors.New("百度当前层翻译返回空响应")
 	}
 	b.recordPrimaryResult(err, probe)
 	if err == nil {
@@ -84,9 +101,9 @@ func (b *BaiduFallbackService) TranslateWithModel(ctx context.Context, q, sl, tl
 		return nil, err
 	}
 
-	response, fallbackErr := b.fallback.TranslateWithModel(ctx, q, sl, tl, dt, model)
+	response, fallbackErr := b.fallback.TranslateWithModel(ctx, q, sl, tl, dt, fallbackModel)
 	if fallbackErr != nil {
-		return nil, fmt.Errorf("百度大模型翻译失败（通用翻译错误: %v）: %w", err, fallbackErr)
+		return nil, fmt.Errorf("百度下一层翻译失败（当前层翻译错误: %v）: %w", err, fallbackErr)
 	}
 	return response, nil
 }

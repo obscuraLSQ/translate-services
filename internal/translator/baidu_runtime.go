@@ -14,7 +14,7 @@ import (
 )
 
 // baiduRuntime 统一管理百度各翻译接口的进行中请求合并与串行限流。
-// 通用文本翻译和大模型翻译共享同样的 q/from/to 请求语义及节流策略。
+// 通用文本翻译和大模型翻译共用 10 QPS 的节流策略，各实例独立计时。
 type baiduRuntime struct {
 	requestGate chan struct{}
 	nextRequest time.Time
@@ -53,7 +53,7 @@ func (r *baiduRuntime) acquireRequest(ctx context.Context) error {
 
 func (r *baiduRuntime) releaseRequest() { <-r.requestGate }
 
-// 留出少量调度余量，避免请求在严格的一秒边界上被测量为不足一秒。
+// 留出少量调度余量，避免请求在严格的间隔边界上被测量为过快。
 func (r *baiduRuntime) markRequest() {
 	r.nextRequest = time.Now().Add(baiduRequestInterval + time.Millisecond)
 }

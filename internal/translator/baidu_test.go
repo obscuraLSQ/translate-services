@@ -175,7 +175,7 @@ func TestBaiduTranslatorRateLimit(t *testing.T) {
 	previous := <-starts
 	for range 2 {
 		current := <-starts
-		if current.Sub(previous) < baiduRequestInterval {
+		if current.Sub(previous) < 100*time.Millisecond {
 			t.Errorf("request interval = %s", current.Sub(previous))
 		}
 		previous = current

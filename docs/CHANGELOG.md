@@ -6,8 +6,8 @@ This file records concise, meaningful changes. It is not a session transcript.
 
 ### Added
 
-- Added typed Baidu business errors and optional general-to-LLM fallback on `54004`; the first real request next Beijing calendar month probes the uncached general endpoint. LLM quota errors remain direct errors without a circuit breaker.
-- Isolated general and LLM translation caches during fallback and used the configured LLM model in cache keys.
+- Added typed Baidu business errors and optional quota fallback with uncached monthly probes.
+- Isolated Baidu fallback caches by provider and model.
 
 - Added Google-compatible GET query support to `/translate_a/single` for KISS Translator's custom Google interface; missing source language defaults to `auto`.
 - Documented the KISS Translator Request Hook with the backend's `Authorization: Bearer <token>` format.
@@ -23,11 +23,14 @@ This file records concise, meaningful changes. It is not a session transcript.
 
 ### Changed
 
+- Extended quota fallback to general text -> nmt -> llm. General and nmt independently probe uncached providers next Beijing month; final llm errors return directly. Fallback tiers pin their model types regardless of request/configuration overrides; direct provider mode retains model selection.
+- Increased Baidu general and LLM translation pacing to 10 QPS per adapter instance using the shared runtime policy.
 - Replaced template context, state, and architecture statements with facts verified from the current source and tests.
 - Kept cleaning and short-term deduplication inside the Baidu adapter so other providers and the Google-compatible response contract are unchanged.
 
 ### Fixed
 
+- Returned explicit errors for synchronous provider panics on general, probe and fallback routes instead of swallowing or propagating the panic; verified probe state cleanup and retry after panic.
 - Removed placeholder dates and example components from project memory.
 
 - Added request validation, configurable body byte limits and optional static Bearer-token authentication.

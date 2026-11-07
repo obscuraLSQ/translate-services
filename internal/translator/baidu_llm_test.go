@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestBaiduLLMTranslatorRequest(t *testing.T) {
@@ -27,6 +28,11 @@ func TestBaiduLLMTranslatorRequest(t *testing.T) {
 	service, err := NewBaiduLLMTranslator(BaiduLLMConfig{AppID: "app", APIKey: "key", BaseURL: ts.URL, ModelType: "llm", Reference: "glossary"})
 	if err != nil {
 		t.Fatal(err)
+	}
+	before := time.Now()
+	service.markRequest()
+	if delay := service.nextRequest.Sub(before); delay < 100*time.Millisecond || delay >= time.Second {
+		t.Fatalf("LLM translation delay = %s, want about 100ms", delay)
 	}
 	resp, err := service.Translate(context.Background(), "hello", "en", "zh", []string{"t"})
 	if err != nil || len(resp.Sentences) != 1 || resp.Sentences[0].Trans != "你好" {
