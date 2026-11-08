@@ -2,6 +2,27 @@
 
 Add new records at the top. Keep old records and mark replaced decisions as `Superseded`.
 
+## ADR-004: Keep Transient Failover Separate From Monthly Quota Circuits
+
+- Date: 2026-11-08
+- Status: Accepted; extends ADR-003
+
+### Context
+
+Brief network failures can interrupt personal webpage translation. The existing quota circuit is appropriate for monthly exhaustion, not for a transient outage.
+
+### Decision
+
+For general and nmt tiers, advance only the current request on temporary transport failures, provider timeouts and upstream HTTP 408/502/503/504. Do not trip or extend the monthly circuit. A transient monthly probe remains eligible on the next real request. Other errors, request cancellation and an expired request deadline return directly. Do not retry the same tier within one request; llm remains the final tier.
+
+### Rationale
+
+Reuse the existing cascade without a new timer or circuit. A quick failure can reach a working tier within the request budget; a canceled or expired request cannot benefit from another attempt.
+
+### Consequences
+
+Repeated page requests can each try a temporarily unavailable tier. Provider timeouts only reach another tier while the parent request context still has time; current default request timeout is shorter than the Baidu HTTP client timeout.
+
 ## ADR-003: Cascade General Translation Through NMT Before LLM
 
 - Date: 2026-11-07

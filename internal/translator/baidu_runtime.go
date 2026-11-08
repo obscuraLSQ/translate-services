@@ -6,12 +6,45 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/XgzK/translate-services/internal/translation"
 )
+
+type baiduHTTPStatusError struct {
+	statusCode int
+	body       string
+}
+
+func (e *baiduHTTPStatusError) Error() string {
+	return fmt.Sprintf("百度翻译返回 HTTP %d: %s", e.statusCode, e.body)
+}
+
+func isBaiduTransientError(err error) bool {
+	if err == nil || errors.Is(err, context.Canceled) {
+		return false
+	}
+	var statusErr *baiduHTTPStatusError
+	if errors.As(err, &statusErr) {
+		switch statusErr.statusCode {
+		case http.StatusRequestTimeout, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+			return true
+		}
+		return false
+	}
+	var dnsErr *net.DNSError
+	if errors.As(err, &dnsErr) {
+		return dnsErr.IsTemporary || dnsErr.Timeout()
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) || errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
+}
 
 // baiduRuntime 统一管理百度各翻译接口的进行中请求合并与串行限流。
 // 通用文本翻译和大模型翻译共用 10 QPS 的节流策略，各实例独立计时。
@@ -90,7 +123,7 @@ func (r *baiduRuntime) doRequest(ctx context.Context, client *http.Client, metho
 		if errors.As(apiErr, &baiduErr) {
 			return nil, fmt.Errorf("百度翻译返回 HTTP %d: %w", resp.StatusCode, baiduErr)
 		}
-		return nil, fmt.Errorf("百度翻译返回 HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(data)))
+		return nil, &baiduHTTPStatusError{statusCode: resp.StatusCode, body: strings.TrimSpace(string(data))}
 	}
 	return data, nil
 }

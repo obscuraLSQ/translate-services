@@ -1,6 +1,6 @@
 # Architecture
 
-Last verified: 2026-11-07
+Last verified: 2026-11-08
 
 ## System Overview
 
@@ -27,7 +27,7 @@ The executable loads `config.Config`, creates a structured logger and `server.Se
 2. `server.New` creates the selected provider. With `baidu_fallback_enabled`, it nests two `BaiduFallbackService` instances: general text -> nmt -> llm. General, nmt and llm use separate adapter instances and cache decorators. Both machine-tier probes bypass Redis. Model-layer calls are pinned to `nmt` and `llm` even when request/configuration specifies another model; direct provider mode preserves model selection.
 3. Echo middleware applies recovery, request IDs, a 2 MB body limit, timeout, request logging, and Prometheus instrumentation.
 4. `/translate_a/single` accepts Google-compatible GET query requests and POST JSON/form requests, validates `q`/`tl`, applies the configured model when needed, invokes the provider with a bounded context, and returns a `translation.Response`.
-5. The provider adapter maps upstream results into the shared response model. `54004` trips the current machine tier and advances to the next tier. General text and nmt each track their own quota state. The first eligible real request next Beijing calendar month probes the exhausted tier without Redis; only valid translation results restore priority. A healthy higher tier prevents lower tiers from being called or probed until needed. Failed non-context probes defer until another month; cancellation, deadline and panic allow retry. Final llm errors return without another circuit breaker.
+5. The provider adapter maps upstream results into the shared response model. `54004` trips the current machine tier and advances to the next tier. General text and nmt each track their own quota state. The first eligible real request next Beijing calendar month probes the exhausted tier without Redis; only valid translation results restore priority. A healthy higher tier prevents lower tiers from being called or probed until needed. Transient transport errors, provider timeouts and upstream 408/502/503/504 advance only the current request without changing quota state. Transient probes remain eligible for the next real request; quota and permanent probe failures defer another month. Request cancellation/deadline and other errors return directly. Final llm errors return without another circuit breaker.
 
 ## Interfaces And Contracts
 

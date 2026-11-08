@@ -1,6 +1,6 @@
 # Current State
 
-Last verified: 2026-11-07
+Last verified: 2026-11-08
 
 ## Implemented
 
@@ -10,8 +10,8 @@ Last verified: 2026-11-07
 - `internal/translator` defines the provider interface and factory with DeepLX and Baidu implementations; provider calls use contexts and HTTP timeouts.
 - Baidu adapters clean text, merge compatible in-flight requests and serialize upstream requests; both general and LLM translation use a 100 ms interval per instance. Redis caches cleaned text and language aliases.
 - With `translation.baidu_fallback_enabled`, `54004` advances general text -> fixed `nmt` -> fixed `llm`. Each tier has its own adapter and model-aware cache. Request/configured model overrides do not change this order; direct provider mode remains unchanged.
-- General text and nmt independently probe uncached providers on their first eligible request next Beijing month. Valid translations restore priority; failed non-context probes defer another month. Cancellation, deadline and panic permit retry. Final llm errors return directly.
-- Fallback routes convert synchronous provider panics into explicit errors with nil responses; panicking probes release their in-progress state.
+- General and nmt each probe uncached on the first eligible request next Beijing month. Success restores priority; quota/permanent errors defer a month. Transient errors use the next tier for this request and leave probing eligible.
+- Transient transport/timeout/HTTP 408/502/503/504 errors use the next tier without tripping quota circuits. Cancellation and other errors return directly. Panics return explicit errors and free probe state; llm errors return directly.
 - The general Baidu endpoint is fixed to the official `fanyi-api.baidu.com` default in the adapter; only the independent LLM endpoint remains configurable via `translation.baidu_llm.base_url`.
 - Baidu adapters normalize Google `zh-CN` to the Baidu `zh` language code, including the Baidu LLM endpoint.
 - `internal/cache` provides an optional Redis decorator with TTL-based keys, asynchronous writes, and graceful degradation when Redis is unavailable.
@@ -19,7 +19,7 @@ Last verified: 2026-11-07
 
 ## In Progress
 
-- No implementation task is currently recorded.
+- None.
 
 ## Planned Next
 

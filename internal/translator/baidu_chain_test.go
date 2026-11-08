@@ -3,6 +3,7 @@ package translator
 import (
 	"context"
 	"errors"
+	"net"
 	"testing"
 	"time"
 
@@ -121,5 +122,36 @@ func TestBaiduNMTFallbackOnlyTripsOnQuotaAndKeepsLLMErrors(t *testing.T) {
 				t.Fatalf("ordinary error: exhausted=%v nmt=%d llm=%d", service.exhausted, nmt.callCount(), llm.callCount())
 			}
 		})
+	}
+}
+
+func TestBaiduThreeTierFallbackUsesLLMForTransientNMTErrors(t *testing.T) {
+	quota := func() (*translation.Response, error) {
+		return nil, &BaiduAPIError{Code: BaiduCodeQuotaExhausted, Message: "text quota"}
+	}
+	nmtTransient := func() (*translation.Response, error) {
+		return nil, &net.OpError{Op: "read", Net: "tcp", Err: errors.New("connection reset")}
+	}
+	text := &fallbackTestProvider{fn: quota}
+	nmt := &fixedModelTestProvider{&fallbackTestProvider{fn: nmtTransient}, t, "nmt"}
+	llm := &fixedModelTestProvider{&fallbackTestProvider{fn: func() (*translation.Response, error) {
+		return fallbackResponse("llm"), nil
+	}}, t, "llm"}
+	nmtTier, err := NewBaiduNMTFallbackService(nmt, nmt, llm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chain, err := NewBaiduFallbackService(text, text, nmtTier)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		response, err := translateFallback(t, chain)
+		if err != nil || response.Sentences[0].Trans != "llm" {
+			t.Fatalf("response=%v err=%v", response, err)
+		}
+	}
+	if !chain.exhausted || nmtTier.exhausted || text.callCount() != 1 || nmt.callCount() != 2 || llm.callCount() != 2 {
+		t.Fatalf("unexpected states: textExhausted=%v nmtExhausted=%v calls=%d/%d/%d", chain.exhausted, nmtTier.exhausted, text.callCount(), nmt.callCount(), llm.callCount())
 	}
 }

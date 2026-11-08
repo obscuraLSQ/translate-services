@@ -3,6 +3,8 @@ package translator
 import (
 	"context"
 	"errors"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -239,6 +241,217 @@ func TestBaiduFallbackDoesNotSwitchOnOtherPrimaryErrors(t *testing.T) {
 	}
 }
 
+func TestBaiduFallbackUsesNextTierForTransientErrorsWithoutTrippingCircuit(t *testing.T) {
+	transient := &net.OpError{Op: "read", Net: "tcp", Err: errors.New("connection reset")}
+	primary := &fallbackTestProvider{fn: func() (*translation.Response, error) { return nil, transient }}
+	probe := &fallbackTestProvider{fn: func() (*translation.Response, error) { return fallbackResponse("probe"), nil }}
+	fallback := &fallbackTestProvider{fn: func() (*translation.Response, error) { return fallbackResponse("fallback"), nil }}
+	service, err := NewBaiduFallbackService(primary, probe, fallback)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		response, err := translateFallback(t, service)
+		if err != nil || response.Sentences[0].Trans != "fallback" {
+			t.Fatalf("response=%v err=%v", response, err)
+		}
+	}
+	if service.exhausted || primary.callCount() != 2 || fallback.callCount() != 2 {
+		t.Fatalf("transient error changed circuit: exhausted=%v primary=%d fallback=%d", service.exhausted, primary.callCount(), fallback.callCount())
+	}
+}
+
+func TestBaiduFallbackRetriesMonthlyProbeAfterTransientError(t *testing.T) {
+	transient := &net.OpError{Op: "read", Net: "tcp", Err: errors.New("connection reset")}
+	primary := &fallbackTestProvider{fn: func() (*translation.Response, error) {
+		return nil, &BaiduAPIError{Code: BaiduCodeQuotaExhausted, Message: "quota"}
+	}}
+	probe := &fallbackTestProvider{fn: func() (*translation.Response, error) { return nil, transient }}
+	fallback := &fallbackTestProvider{fn: func() (*translation.Response, error) { return fallbackResponse("fallback"), nil }}
+	service, err := NewBaiduFallbackService(primary, probe, fallback)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC)
+	service.now = func() time.Time { return now }
+	service.exhausted = true
+	service.nextProbe = now
+	for range 2 {
+		response, err := translateFallback(t, service)
+		if err != nil || response.Sentences[0].Trans != "fallback" {
+			t.Fatalf("response=%v err=%v", response, err)
+		}
+		if !service.exhausted || service.probing || !service.nextProbe.Equal(now) {
+			t.Fatalf("probe state changed after transient error: exhausted=%v probing=%v next=%v", service.exhausted, service.probing, service.nextProbe)
+		}
+	}
+	probe.fn = func() (*translation.Response, error) { return fallbackResponse("recovered"), nil }
+	response, err := translateFallback(t, service)
+	if err != nil || response.Sentences[0].Trans != "recovered" || service.exhausted {
+		t.Fatalf("probe did not recover: response=%v err=%v exhausted=%v", response, err, service.exhausted)
+	}
+	if probe.callCount() != 3 || fallback.callCount() != 2 {
+		t.Fatalf("transient probe was deferred: probe=%d fallback=%d", probe.callCount(), fallback.callCount())
+	}
+}
+
+func TestBaiduFallbackDoesNotCallNextTierAfterContextCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	primary := &fallbackTestProvider{fn: func() (*translation.Response, error) {
+		return nil, &net.OpError{Op: "read", Net: "tcp", Err: errors.New("connection reset")}
+	}}
+	fallback := &fallbackTestProvider{fn: func() (*translation.Response, error) { return fallbackResponse("fallback"), nil }}
+	service, err := NewBaiduFallbackService(primary, primary, fallback)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = service.Translate(ctx, "hello", "en", "zh", nil)
+	if !errors.Is(err, context.Canceled) || primary.callCount() != 0 || fallback.callCount() != 0 {
+		t.Fatalf("err=%v primary calls=%d fallback calls=%d, want cancellation without provider calls", err, primary.callCount(), fallback.callCount())
+	}
+}
+
+func TestBaiduFallbackProviderDeadlineUsesNextTierOnlyWhileRequestActive(t *testing.T) {
+	primary := &fallbackTestProvider{fn: func() (*translation.Response, error) { return nil, context.DeadlineExceeded }}
+	fallback := &fallbackTestProvider{fn: func() (*translation.Response, error) { return fallbackResponse("fallback"), nil }}
+	service, err := NewBaiduFallbackService(primary, primary, fallback)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := service.Translate(context.Background(), "hello", "en", "zh", nil)
+	if err != nil || response.Sentences[0].Trans != "fallback" {
+		t.Fatalf("provider deadline response=%v err=%v", response, err)
+	}
+	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancel()
+	_, err = service.Translate(ctx, "hello", "en", "zh", nil)
+	if !errors.Is(err, context.DeadlineExceeded) || fallback.callCount() != 1 {
+		t.Fatalf("request deadline err=%v fallback calls=%d", err, fallback.callCount())
+	}
+}
+
+func TestBaiduFallbackProbeCleanupDoesNotClearNewProbe(t *testing.T) {
+	transient := &net.OpError{Op: "read", Net: "tcp", Err: errors.New("connection reset")}
+	secondProbeStarted := make(chan struct{})
+	releaseSecondProbe := make(chan struct{})
+	firstFallbackStarted := make(chan struct{})
+	releaseFirstFallback := make(chan struct{})
+	probe := &fallbackTestProvider{}
+	probe.fn = func() (*translation.Response, error) {
+		if probe.callCount() == 1 {
+			return nil, transient
+		}
+		close(secondProbeStarted)
+		<-releaseSecondProbe
+		return fallbackResponse("recovered"), nil
+	}
+	fallback := &fallbackTestProvider{fn: func() (*translation.Response, error) {
+		close(firstFallbackStarted)
+		<-releaseFirstFallback
+		return fallbackResponse("fallback"), nil
+	}}
+	service, err := NewBaiduFallbackService(probe, probe, fallback)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC)
+	service.now = func() time.Time { return now }
+	service.exhausted = true
+	service.nextProbe = now
+	firstDone := make(chan error, 1)
+	go func() {
+		_, err := service.Translate(context.Background(), "hello", "en", "zh", nil)
+		firstDone <- err
+	}()
+	<-firstFallbackStarted
+	secondDone := make(chan error, 1)
+	go func() {
+		_, err := service.Translate(context.Background(), "hello", "en", "zh", nil)
+		secondDone <- err
+	}()
+	<-secondProbeStarted
+	close(releaseFirstFallback)
+	if err := <-firstDone; err != nil {
+		t.Fatal(err)
+	}
+	service.mu.Lock()
+	probing := service.probing
+	service.mu.Unlock()
+	close(releaseSecondProbe)
+	if !probing {
+		t.Fatal("completed fallback cleared a newer probe")
+	}
+	if err := <-secondDone; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestBaiduHTTPStatusFallbackClassification(t *testing.T) {
+	for _, tt := range []struct {
+		status   int
+		fallback bool
+	}{
+		{http.StatusRequestTimeout, true},
+		{http.StatusBadGateway, true},
+		{http.StatusServiceUnavailable, true},
+		{http.StatusGatewayTimeout, true},
+		{http.StatusInternalServerError, false},
+		{http.StatusTooManyRequests, false},
+		{http.StatusBadRequest, false},
+	} {
+		t.Run(http.StatusText(tt.status), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tt.status)
+				_, _ = w.Write([]byte("upstream unavailable"))
+			}))
+			defer server.Close()
+			primary, err := NewBaiduTranslator(BaiduConfig{AppID: "app", AppKey: "key", BaseURL: server.URL})
+			if err != nil {
+				t.Fatal(err)
+			}
+			fallback := &fallbackTestProvider{fn: func() (*translation.Response, error) { return fallbackResponse("fallback"), nil }}
+			service, err := NewBaiduFallbackService(primary, primary, fallback)
+			if err != nil {
+				t.Fatal(err)
+			}
+			response, err := translateFallback(t, service)
+			if tt.fallback {
+				if err != nil || response.Sentences[0].Trans != "fallback" || fallback.callCount() != 1 {
+					t.Fatalf("status=%d response=%v err=%v fallback=%d", tt.status, response, err, fallback.callCount())
+				}
+			} else if err == nil || response != nil || fallback.callCount() != 0 {
+				t.Fatalf("status=%d response=%v err=%v fallback=%d", tt.status, response, err, fallback.callCount())
+			}
+		})
+	}
+}
+
+func TestBaiduTransientErrorClassification(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{name: "connection reset", err: &net.OpError{Op: "read", Net: "tcp", Err: errors.New("reset")}, want: true},
+		{name: "temporary http status", err: &baiduHTTPStatusError{statusCode: http.StatusServiceUnavailable}, want: true},
+		{name: "truncated body", err: io.ErrUnexpectedEOF, want: true},
+		{name: "closed connection", err: io.EOF, want: true},
+		{name: "permanent dns", err: &net.DNSError{Err: "no such host", Name: "invalid.example"}, want: false},
+		{name: "bad request", err: &baiduHTTPStatusError{statusCode: http.StatusBadRequest}, want: false},
+		{name: "business error", err: &BaiduAPIError{Code: 58001, Message: "invalid language"}, want: false},
+		{name: "request canceled", err: context.Canceled, want: false},
+		{name: "provider deadline", err: context.DeadlineExceeded, want: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := isBaiduTransientError(tt.err); got != tt.want {
+				t.Fatalf("isBaiduTransientError(%v) = %v, want %v", tt.err, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestBaiduFallbackAllowsOnlyOneConcurrentMonthlyProbe(t *testing.T) {
 	zone := time.FixedZone("Asia/Shanghai", 8*60*60)
 	now := time.Date(2026, time.November, 15, 12, 0, 0, 0, zone)
@@ -294,15 +507,23 @@ func TestBaiduFallbackKeepsCircuitOpenWhenProbeResponseFails(t *testing.T) {
 	}
 	service.now = func() time.Time { return now }
 	if _, err := translateFallback(t, service); err != nil {
-		t.Fatal(err)
+		t.Fatalf("initial quota error should use fallback: %v", err)
 	}
 	now = time.Date(2026, time.December, 1, 0, 0, 0, 0, zone)
-	for i := 0; i < 2; i++ {
-		if _, err := translateFallback(t, service); err != nil {
-			t.Fatal(err)
-		}
+	if _, err := translateFallback(t, service); err == nil || !strings.Contains(err.Error(), "invalid response") {
+		t.Fatalf("permanent probe error should be returned, got %v", err)
 	}
-	if probe.callCount() != 1 || llm.callCount() != 3 {
-		t.Fatalf("probe=%d llm=%d, want one December probe", probe.callCount(), llm.callCount())
+	if _, err := translateFallback(t, service); err != nil {
+		t.Fatalf("next request in month should use fallback: %v", err)
+	}
+	now = time.Date(2027, time.January, 1, 0, 0, 0, 0, zone)
+	if _, err := translateFallback(t, service); err == nil || !strings.Contains(err.Error(), "invalid response") {
+		t.Fatalf("permanent probe error should be returned again next month, got %v", err)
+	}
+	if _, err := translateFallback(t, service); err != nil {
+		t.Fatalf("next request in month should use fallback: %v", err)
+	}
+	if probe.callCount() != 2 || llm.callCount() != 3 {
+		t.Fatalf("probe=%d llm=%d, want one probe per month and fallback outside permanent probe requests", probe.callCount(), llm.callCount())
 	}
 }

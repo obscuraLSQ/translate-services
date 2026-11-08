@@ -23,6 +23,7 @@ This file records concise, meaningful changes. It is not a session transcript.
 
 ### Changed
 
+- Route transient Baidu transport failures, provider timeouts and upstream 408/502/503/504 to the next tier for that request without monthly circuit changes; transient monthly probe failures remain eligible on the next request, while permanent errors return directly.
 - Extended quota fallback to general text -> nmt -> llm. General and nmt independently probe uncached providers next Beijing month; final llm errors return directly. Fallback tiers pin their model types regardless of request/configuration overrides; direct provider mode retains model selection.
 - Increased Baidu general and LLM translation pacing to 10 QPS per adapter instance using the shared runtime policy.
 - Replaced template context, state, and architecture statements with facts verified from the current source and tests.

@@ -61,6 +61,9 @@ func (b *BaiduFallbackService) TranslateWithModel(ctx context.Context, q, sl, tl
 			err = fmt.Errorf("翻译服务 panic: %v", r)
 		}
 	}()
+	if ctx != nil && ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 
 	primary, probe := b.choosePrimary()
 	fallbackModel := model
@@ -71,8 +74,12 @@ func (b *BaiduFallbackService) TranslateWithModel(ctx context.Context, q, sl, tl
 		return b.fallback.TranslateWithModel(ctx, q, sl, tl, dt, fallbackModel)
 	}
 
+	probeRecorded := false
 	if probe {
 		defer func() {
+			if probeRecorded {
+				return
+			}
 			b.mu.Lock()
 			b.probing = false
 			b.mu.Unlock()
@@ -91,13 +98,19 @@ func (b *BaiduFallbackService) TranslateWithModel(ctx context.Context, q, sl, tl
 		err = errors.New("百度当前层翻译返回空响应")
 	}
 	b.recordPrimaryResult(err, probe)
+	probeRecorded = true
+	if ctx != nil && ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	if err == nil {
 		return response, nil
 	}
 	if !probe && !IsBaiduQuotaExhausted(err) {
-		return nil, err
+		if !isBaiduTransientError(err) {
+			return nil, err
+		}
 	}
-	if probe && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
+	if probe && !IsBaiduQuotaExhausted(err) && !isBaiduTransientError(err) {
 		return nil, err
 	}
 
@@ -135,6 +148,10 @@ func (b *BaiduFallbackService) recordPrimaryResult(err error, probe bool) {
 	if IsBaiduQuotaExhausted(err) {
 		b.exhausted = true
 		b.nextProbe = nextBaiduQuotaMonth(b.now())
+	}
+	if probe && isBaiduTransientError(err) {
+		b.probing = false
+		return
 	}
 	if probe && !IsBaiduQuotaExhausted(err) && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 		b.nextProbe = nextBaiduQuotaMonth(b.now())
