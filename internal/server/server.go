@@ -308,6 +308,13 @@ func (s *Server) translateHandler(c echo.Context) error {
 			Msg("翻译返回为空")
 		return BadGatewayWithDetails(c, ErrCodeServiceUnavailable, "translation service unavailable", "empty response from translation provider")
 	}
+	if normalizer, ok := s.translationService.(translator.SingleResponseNormalizer); ok {
+		resp, err = normalizer.NormalizeSingleResponse(resp, q)
+		if err != nil {
+			s.logger.Warn().Err(err).Str("handler", "translate_single").Msg("单条翻译结果无法归一化")
+			return BadGatewayWithDetails(c, ErrCodeTranslationFailed, "translation service unavailable", err.Error())
+		}
+	}
 
 	// 请求成功日志（保持在 Info，默认可见）
 	if len(resp.Sentences) > 0 {
@@ -445,6 +452,7 @@ func (s *Server) registerRoutes() {
 	s.echo.GET("/translate_a/element.js", s.elementHandler)
 	s.echo.GET("/translate_a/single", s.translateHandler)
 	s.echo.POST("/translate_a/single", s.translateHandler)
+	s.echo.POST("/translate/batch", s.translateBatchHandler)
 	s.echo.POST("/translate_a/t", s.translateDocumentHandler)
 	s.echo.GET("/healthz", s.healthHandler)
 	s.echo.GET("/metrics", echoprometheus.NewHandler())

@@ -15,3 +15,5 @@ config.yaml
 /.claude
 /.serena
 .gocache/
+/reports/
+__pycache__/

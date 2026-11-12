@@ -25,6 +25,7 @@ func cleanBaiduText(q string) string {
 
 func (b *BaiduTranslator) CacheKeyVariants(q, sl, tl, model string) []CacheKeyVariant {
 	cleaned := cleanBaiduText(q)
+	sl = baiduSourceLanguage(sl)
 	variants := []CacheKeyVariant{{Text: cleaned, SourceLang: sl, TargetLang: tl, Model: model}}
 	if baiduLanguage(sl) != "auto" {
 		variants = append(variants, CacheKeyVariant{Text: cleaned, SourceLang: "auto", TargetLang: tl, Model: model})

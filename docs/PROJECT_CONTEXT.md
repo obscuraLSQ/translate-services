@@ -13,6 +13,7 @@ Translate Services is a Go HTTP service that exposes Google Translate-compatible
 ## Goals
 
 - Provide reliable single-text and HTML document translation endpoints.
+- Support KISS Translator's default custom aggregate POST protocol alongside existing Google-compatible routes.
 - Keep provider-specific behavior behind the `TranslationService` interface.
 - Support structured logs, request timeouts, graceful shutdown, metrics, and optional Redis-backed translation caching.
 

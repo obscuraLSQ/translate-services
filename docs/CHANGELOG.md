@@ -6,6 +6,12 @@ This file records concise, meaningful changes. It is not a session transcript.
 
 ### Added
 
+- Accept upstream sentence splitting for one submitted batch node by joining nonempty translations in order with newlines before caching/fallback/monthly recovery; keep exact counts for multiple nodes and preserve other providers' Google single-route responses. One recaptured LLM failure contained three normal sentence parts; offline replay and regression tests confirm the new handling. No full corpus rerun.
+- Apply the same Baidu one-q sentence join to Google-compatible single routes and cached hits through an optional normalizer; non-Baidu providers and multi-node batch validation remain unchanged.
+- Replayed the same 78 single-node captures against uncached Baidu LLM without fallback or retries: 68 passed and 10 count mismatches returned 502 (all in `3.json`). Saved Markdown/JSON/JSONL only and documented the rejected results; multi-node stability and semantic quality remain unmeasured.
+- Added a local KISS capture replay tool with incremental JSONL records and JSON/Markdown/HTML reports. Ran 78 captured single-node requests against uncached Baidu general text without fallback: all passed count/nonempty validation. Counts distinguish locally preserved nodes and unknown upstream counts; multi-node and model-tier evaluation remains separate.
+- Added Markdown-only report output. Replayed the same 78 single-node requests against Baidu LLM NMT with fallback/cache disabled; all passed count/nonempty validation, with no HTML generated. Multi-node stability remains untested.
+- Added KISS default aggregate `POST /translate/batch`, preserving Google-compatible routes and sharing the existing Baidu quota circuits. Each tier validates segment counts/nonempty translations before accepting results; mismatches advance the whole batch without exhausting quota. Monthly probes clear circuits only after the first valid matching result. Batch Redis entries preserve segments and isolate single caches. Tests cover protocol, cache, HTTP tier fallback, and monthly first-result validation.
 - Added typed Baidu business errors and optional quota fallback with uncached monthly probes.
 - Isolated Baidu fallback caches by provider and model.
 
@@ -31,6 +37,7 @@ This file records concise, meaningful changes. It is not a session transcript.
 
 ### Fixed
 
+- Normalize non-English Baidu source hints to `auto` across general text, nmt and llm, preserving English aliases and target mappings. Align single-cache keys and in-flight requests with that policy; cover actual form/JSON requests and detected response languages using local HTTP tests.
 - Returned explicit errors for synchronous provider panics on general, probe and fallback routes instead of swallowing or propagating the panic; verified probe state cleanup and retry after panic.
 - Removed placeholder dates and example components from project memory.
 

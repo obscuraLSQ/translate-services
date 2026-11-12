@@ -9,5 +9,14 @@ type baiduTranslationParams struct {
 }
 
 func newBaiduTranslationParams(q, sl, tl string) baiduTranslationParams {
-	return baiduTranslationParams{Q: q, From: baiduLanguage(sl), To: baiduLanguage(tl)}
+	return baiduTranslationParams{Q: q, From: baiduSourceLanguage(sl), To: baiduLanguage(tl)}
+}
+
+// baiduSourceLanguage 保留显式英文，其余交给百度检测，避免客户端误判源语言。
+// 目标语言继续使用 baiduLanguage 的完整映射。
+func baiduSourceLanguage(source string) string {
+	if baiduLanguage(source) == "en" {
+		return "en"
+	}
+	return "auto"
 }

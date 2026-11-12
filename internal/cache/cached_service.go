@@ -123,7 +123,14 @@ func (c *CachedTranslationService) TranslateWithModel(
 			Msg("redis cache lookup")
 		if cached, err := c.getFromCache(ctx, key); err == nil && cached != nil {
 			c.logDebug().Str("key", key).Str("service", serviceName).Msg("cache hit")
-			return c.buildResponseFromCache(cached), nil
+			resp := c.buildResponseFromCache(cached)
+			if normalizer, ok := c.service.(translator.SingleResponseNormalizer); ok {
+				resp, err = normalizer.NormalizeSingleResponse(resp, q)
+				if err != nil {
+					return nil, err
+				}
+			}
+			return resp, nil
 		}
 		c.logDebug().
 			Str("cache_event", "miss").
@@ -143,6 +150,12 @@ func (c *CachedTranslationService) TranslateWithModel(
 	resp, err := c.service.TranslateWithModel(ctx, q, sl, tl, dt, model)
 	if err != nil {
 		return nil, err
+	}
+	if normalizer, ok := c.service.(translator.SingleResponseNormalizer); ok {
+		resp, err = normalizer.NormalizeSingleResponse(resp, q)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	// 异步写入缓存（带超时控制，不阻塞响应喵～）
@@ -182,6 +195,14 @@ func (c *CachedTranslationService) uniqueCacheKeyVariants(variants []translator.
 // GetName 返回服务名称
 func (c *CachedTranslationService) GetName() string {
 	return "cached-" + c.service.GetName()
+}
+
+// NormalizeSingleResponse 保持缓存包装器与底层 provider 的单条归一化能力一致。
+func (c *CachedTranslationService) NormalizeSingleResponse(response *translation.Response, original string) (*translation.Response, error) {
+	if normalizer, ok := c.service.(translator.SingleResponseNormalizer); ok {
+		return normalizer.NormalizeSingleResponse(response, original)
+	}
+	return response, nil
 }
 
 // IsAvailable 检查服务是否可用

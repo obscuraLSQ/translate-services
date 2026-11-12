@@ -54,6 +54,9 @@ type baiduErrorResponse struct {
 // baiduErrorCode 兼容百度接口将错误码返回为数字或数字字符串的情况。
 type baiduErrorCode int
 
+// 单条调用仍将无效结果作为错误返回；批量调用将其识别为无法回填的结果。
+var errInvalidBaiduResult = errors.New("invalid Baidu translation result")
+
 const (
 	BaiduCodeSuccess        = 52000
 	BaiduCodeQuotaExhausted = 54004
@@ -126,6 +129,7 @@ func (b *BaiduTranslator) TranslateWithModel(ctx context.Context, q, sl, tl stri
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	sl = baiduSourceLanguage(sl)
 	q = cleanBaiduText(q)
 	if utf8.RuneCountInString(q) > maxBaiduQueryChars {
 		return nil, fmt.Errorf("百度翻译文本超过 %d 字符限制", maxBaiduQueryChars)
@@ -232,11 +236,11 @@ func parseBaiduResponse(data []byte) (*baiduSuccessResponse, error) {
 		return nil, err
 	}
 	if len(success.TransResult) == 0 {
-		return nil, errors.New("百度翻译成功响应缺少有效 trans_result")
+		return nil, fmt.Errorf("%w: 百度翻译成功响应缺少有效 trans_result", errInvalidBaiduResult)
 	}
 	for _, sentence := range success.TransResult {
 		if strings.TrimSpace(sentence.Dst) == "" {
-			return nil, errors.New("百度翻译成功响应包含空译文")
+			return nil, fmt.Errorf("%w: 百度翻译成功响应包含空译文", errInvalidBaiduResult)
 		}
 	}
 	return &success, nil
@@ -274,6 +278,10 @@ func baiduSign(appID, query, salt, appKey string) string {
 
 // GetName 返回服务名称，参数: 无，返回: 服务名称
 func (b *BaiduTranslator) GetName() string { return "Baidu" }
+
+func (*BaiduTranslator) NormalizeSingleResponse(response *translation.Response, original string) (*translation.Response, error) {
+	return NormalizeSingleResponse(response, original)
+}
 
 // IsAvailable 检查百度配置是否可用，参数: 无，返回: 配置是否可用
 func (b *BaiduTranslator) IsAvailable() bool {

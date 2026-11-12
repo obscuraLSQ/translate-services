@@ -86,6 +86,34 @@ curl -X POST http://localhost:60024/translate_a/single \
   -d '{"q":"Hello","sl":"auto","tl":"zh-CN"}'
 ```
 
+### `POST /translate/batch`（KISS Translator 自定义聚合接口）
+
+百度通用文本、nmt 和 llm 均保留英文源语言 `en`（含 `en-US`、`en-GB` 别名），其他源语言提示统一改为 `auto`，由百度检测实际语言；单条接口同样生效，目标语言映射不变。此规则用于容忍插件源语言误判，不保证能解决所有 `58001` 语言方向错误。
+
+遵循 [KISS 默认聚合协议](https://github.com/fishjar/kiss-translator/blob/a1279f2517bd478ef1dd93b941f9177094486cd4/custom-api_v2.md)：在插件中选择自定义接口，URL 填写完整的 `http://<主机>:<端口>/translate/batch`，开启聚合翻译，Request Hook 和 Response Hook 均留空。启用访问令牌时，在自定义请求头中配置 `Authorization: Bearer <token>`。
+
+JSON POST 请求：
+
+```json
+{"texts":["Hello","World"],"from":"auto","to":"zh-CN"}
+```
+
+成功响应按输入顺序返回，数组下标就是批内对应关系：
+
+```json
+[{"text":"你好","src":"en"},{"text":"世界","src":"en"}]
+```
+
+`texts` 必须为非空字符串数组，`from` 省略时为 `auto`，`to` 必填且不能为 `auto`。沿用百度纯文本清洗规则移除 HTML 标签和实体，将段内换行/空白折叠为空格，再用换行拼接；清洗后为空的节点原样返回，不发往上游。拼接后的文本最多 2,000 个 Unicode 字符且最多 6,000 字节，超限返回 400，请减小插件批次大小。
+
+每层结果必须非空且每段译文非空。百度实际只有一个待译节点时，允许上游返回多段，按顺序用换行合并后回填；多个待译节点仍严格要求结构化结果数量匹配。百度 Google 兼容单条路由也执行同一合并规则，缓存命中同样归一化；其他 provider 的单条响应格式不变。启用百度降级时，校验失败让当前整批进入下一层，不标记额度耗尽；最终 llm 仍失败则返回 502。月度探测绕过缓存，首次结果必须经过相同归一化和校验才能解除该层熔断；失败时保持熔断并允许下次请求再探测。批量缓存保存归一化后的完整分段，与单条缓存隔离。该规则不增加重试，数量正确无法证明语义或顺序绝对正确，后端不会按任意译文换行猜测拆分。
+
+原有 Google 兼容路由继续使用原协议。详细取舍见 [批量翻译方案](docs/KISS_BATCH_TRANSLATION_PLAN.md)。
+
+聚合和非聚合模式的可直接复制 Hook 见 [KISS Translator Hook 配置](docs/KISS_TRANSLATOR_HOOKS.md)。
+
+采集数据重放和本次百度文本翻译测评见 [测评说明](docs/BAIDU_TEXT_EVALUATION.md)，工具输出 HTML 对照报告、Markdown 汇总及完整 JSON/JSONL 记录。
+
 ### `POST /translate_a/t`
 
 - 用于 HTML 文档翻译，需保证 `format=html`。

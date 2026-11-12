@@ -1,6 +1,6 @@
 # Architecture
 
-Last verified: 2026-11-08
+Last verified: 2026-11-13
 
 ## System Overview
 
@@ -28,14 +28,20 @@ The executable loads `config.Config`, creates a structured logger and `server.Se
 3. Echo middleware applies recovery, request IDs, a 2 MB body limit, timeout, request logging, and Prometheus instrumentation.
 4. `/translate_a/single` accepts Google-compatible GET query requests and POST JSON/form requests, validates `q`/`tl`, applies the configured model when needed, invokes the provider with a bounded context, and returns a `translation.Response`.
 5. The provider adapter maps upstream results into the shared response model. `54004` trips the current machine tier and advances to the next tier. General text and nmt each track their own quota state. The first eligible real request next Beijing calendar month probes the exhausted tier without Redis; only valid translation results restore priority. A healthy higher tier prevents lower tiers from being called or probed until needed. Transient transport errors, provider timeouts and upstream 408/502/503/504 advance only the current request without changing quota state. Transient probes remain eligible for the next real request; quota and permanent probe failures defer another month. Request cancellation/deadline and other errors return directly. Final llm errors return without another circuit breaker.
+6. `POST /translate/batch` accepts KISS default aggregate JSON (`texts`, `from`, `to`) and returns ordered `{text,src}` objects. The handler normalizes each node with existing Baidu cleaning, folds internal whitespace, preserves cleaned-empty nodes locally, and joins nonempty nodes with newlines. Combined input is limited to 2,000 runes/6,000 bytes. There is no automatic splitting or partial recovery.
+7. Optional `BatchTranslationService` methods on fallback/cache decorators reuse the same service instances and monthly circuits as single requests. A `SingleResponseNormalizer` capability lets Baidu adapters, fallback, and cache wrappers apply the same one-q join to Google-compatible single responses; other providers are unchanged. For exactly one submitted nonempty batch node, multiple nonempty translations are joined in upstream order with newlines into one sentence whose original text is that node. This creates a new response/sentence slice without mutating shared results. Multiple submitted nodes still require exact counts. Batch validation precedes caching and monthly recovery. `ErrBatchResult` advances only that batch; an invalid first monthly result keeps the circuit open and eligible for another request. A final invalid result returns 502.
 
 ## Interfaces And Contracts
 
 `translator.TranslationService` requires `Translate`, `TranslateWithModel`, `GetName`, and `IsAvailable`. The HTTP compatibility contract is implemented by `POST /translate_a/single` and `POST /translate_a/t`; support routes are `GET /translate_a/element.js`, `/healthz`, and `/metrics`.
 
+The independent `/translate/batch` route follows KISS's default custom aggregate protocol, requiring no Hooks. Array positions provide batch identity; IDs are not sent upstream. Count validation cannot establish semantic completeness or detect reordered translations. The backend never guesses boundaries by splitting translated newlines.
+
 ## Data And Storage
 
 The service has no local application database. Redis is optional and stores provider/model-aware translations with a default 72-hour TTL. Cache failures degrade to direct calls. Fallback circuit state is process-local and is not persisted across restarts or instances.
+
+Single cache values retain their existing flattened format. Batch values serialize the complete response in `batch-v1-<provider>` namespaces, keyed by the JSON text sequence, source/target languages and model. Reads validate structure, and only valid results are written asynchronously with the configured TTL. Uncached monthly probes bypass both formats. Batch caching uses the explicitly requested language/model rather than single-route alias expansion.
 
 ## External Dependencies
 
@@ -44,5 +50,7 @@ Echo handles HTTP, middleware, and routing; `echoprometheus` exposes metrics; Ze
 ## Cross-Cutting Constraints
 
 Provider calls honor request context and configured timeouts. Baidu enforces upstream size limits and serializes requests per adapter instance, with a shared 100 ms minimum interval policy for both general and LLM translation. Secrets are configuration inputs and must not be stored in project memory or source control.
+
+All Baidu adapters preserve English source hints (`en`, including existing `en-US`/`en-GB` aliases) and replace other source hints with `auto` before upstream calls and in-flight merging. Single-cache lookup keys use the same source policy; batch cache keys continue to isolate the requested source. Target mapping and upstream-detected response languages remain unchanged. This mitigates incorrect client language hints without adding retries or changing fallback error classification.
 
 Request boundary: q is required and limited to 6000 Unicode characters; sl/tl are required and tl cannot be auto. server.max_body_bytes defaults to 131072 bytes. Optional server.access_token / ACCESS_TOKEN protects all routes except /healthz.

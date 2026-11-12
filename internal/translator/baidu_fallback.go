@@ -55,6 +55,23 @@ func (b *BaiduFallbackService) Translate(ctx context.Context, q, sl, tl string, 
 }
 
 func (b *BaiduFallbackService) TranslateWithModel(ctx context.Context, q, sl, tl string, dt []string, model string) (response *translation.Response, err error) {
+	return b.translate(ctx, model, func(service TranslationService, selectedModel string) (*translation.Response, error) {
+		return service.TranslateWithModel(ctx, q, sl, tl, dt, selectedModel)
+	})
+}
+
+func (b *BaiduFallbackService) TranslateBatch(ctx context.Context, texts []string, sl, tl, model string) (*translation.Response, error) {
+	return b.translate(ctx, model, func(service TranslationService, selectedModel string) (*translation.Response, error) {
+		return TranslateBatch(ctx, service, texts, sl, tl, selectedModel)
+	})
+}
+
+func (*BaiduFallbackService) NormalizeSingleResponse(response *translation.Response, original string) (*translation.Response, error) {
+	return NormalizeSingleResponse(response, original)
+}
+
+// call 在更新探测状态之前完成当前请求的结果校验。
+func (b *BaiduFallbackService) translate(ctx context.Context, model string, call func(TranslationService, string) (*translation.Response, error)) (response *translation.Response, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			response = nil
@@ -71,7 +88,7 @@ func (b *BaiduFallbackService) TranslateWithModel(ctx context.Context, q, sl, tl
 		fallbackModel = b.fallbackModel
 	}
 	if !primary {
-		return b.fallback.TranslateWithModel(ctx, q, sl, tl, dt, fallbackModel)
+		return call(b.fallback, fallbackModel)
 	}
 
 	probeRecorded := false
@@ -93,7 +110,7 @@ func (b *BaiduFallbackService) TranslateWithModel(ctx context.Context, q, sl, tl
 	if b.primaryModel != "" {
 		model = b.primaryModel
 	}
-	response, err = service.TranslateWithModel(ctx, q, sl, tl, dt, model)
+	response, err = call(service, model)
 	if err == nil && response == nil {
 		err = errors.New("百度当前层翻译返回空响应")
 	}
@@ -105,16 +122,11 @@ func (b *BaiduFallbackService) TranslateWithModel(ctx context.Context, q, sl, tl
 	if err == nil {
 		return response, nil
 	}
-	if !probe && !IsBaiduQuotaExhausted(err) {
-		if !isBaiduTransientError(err) {
-			return nil, err
-		}
-	}
-	if probe && !IsBaiduQuotaExhausted(err) && !isBaiduTransientError(err) {
+	if !IsBaiduQuotaExhausted(err) && !isBaiduTransientError(err) && !errors.Is(err, ErrBatchResult) {
 		return nil, err
 	}
 
-	response, fallbackErr := b.fallback.TranslateWithModel(ctx, q, sl, tl, dt, fallbackModel)
+	response, fallbackErr := call(b.fallback, fallbackModel)
 	if fallbackErr != nil {
 		return nil, fmt.Errorf("百度下一层翻译失败（当前层翻译错误: %v）: %w", err, fallbackErr)
 	}
@@ -149,7 +161,7 @@ func (b *BaiduFallbackService) recordPrimaryResult(err error, probe bool) {
 		b.exhausted = true
 		b.nextProbe = nextBaiduQuotaMonth(b.now())
 	}
-	if probe && isBaiduTransientError(err) {
+	if probe && (isBaiduTransientError(err) || errors.Is(err, ErrBatchResult)) {
 		b.probing = false
 		return
 	}
