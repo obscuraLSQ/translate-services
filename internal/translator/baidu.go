@@ -148,7 +148,8 @@ func (b *BaiduTranslator) TranslateWithModel(ctx context.Context, q, sl, tl stri
 	if !owner {
 		var result baiduTranslationResult
 		select {
-		case result = <-flight.done:
+		case <-flight.done:
+			result = flight.result
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}

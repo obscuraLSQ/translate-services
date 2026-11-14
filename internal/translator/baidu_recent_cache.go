@@ -14,7 +14,8 @@ type recentBaiduCache struct {
 
 type baiduTranslationFlight struct {
 	source string
-	done   chan baiduTranslationResult
+	done   chan struct{}
+	result baiduTranslationResult
 }
 
 type baiduTranslationResult struct {
@@ -39,7 +40,7 @@ func (c *recentBaiduCache) beginFlight(q, sl, tl string) (*baiduTranslationFligh
 			return flight, false
 		}
 	}
-	flight := &baiduTranslationFlight{source: baiduLanguage(sl), done: make(chan baiduTranslationResult, 1)}
+	flight := &baiduTranslationFlight{source: baiduLanguage(sl), done: make(chan struct{})}
 	c.flights[key] = flight
 	return flight, true
 }
@@ -49,21 +50,12 @@ func (c *recentBaiduCache) finishFlight(q, tl string, flight *baiduTranslationFl
 	if c.flights[baiduInFlightKey(q, tl)] == flight {
 		delete(c.flights, baiduInFlightKey(q, tl))
 	}
+	// 先发布结果再关闭通知通道，让所有等待者读取同一个完成结果。
+	flight.result = baiduTranslationResult{response: response, err: err}
+	close(flight.done)
 	c.mu.Unlock()
-	flight.done <- baiduTranslationResult{response: response, err: err}
 }
 
 func cloneTranslationResponse(response *translation.Response) *translation.Response {
-	if response == nil {
-		return nil
-	}
-	clone := *response
-	clone.Sentences = append([]translation.Sentence(nil), response.Sentences...)
-	if response.LDResult != nil {
-		ld := *response.LDResult
-		ld.Srclangs = append([]string(nil), response.LDResult.Srclangs...)
-		ld.SrclangsConfidences = append([]float64(nil), response.LDResult.SrclangsConfidences...)
-		clone.LDResult = &ld
-	}
-	return &clone
+	return translation.CloneResponse(response)
 }

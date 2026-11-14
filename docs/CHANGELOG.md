@@ -6,6 +6,8 @@ This file records concise, meaningful changes. It is not a session transcript.
 
 ### Added
 
+- Recorded 18 initial local Baidu cache/concurrency review cases that reproduced an asynchronous-write duplicate-call window and lost notifications with multiple flight waiters; retained historical diagnostic evidence separately from repair regressions.
+- Documented Baidu in-flight request deduplication separately from Redis translation caching, including normal cleanup, TTL, shutdown behavior and memory considerations; added editable two-page Draw.io diagrams and Markdown images. Runtime behavior unchanged.
 - Accept upstream sentence splitting for one submitted batch node by joining nonempty translations in order with newlines before caching/fallback/monthly recovery; keep exact counts for multiple nodes and preserve other providers' Google single-route responses. One recaptured LLM failure contained three normal sentence parts; offline replay and regression tests confirm the new handling. No full corpus rerun.
 - Apply the same Baidu one-q sentence join to Google-compatible single routes and cached hits through an optional normalizer; non-Baidu providers and multi-node batch validation remain unchanged.
 - Replayed the same 78 single-node captures against uncached Baidu LLM without fallback or retries: 68 passed and 10 count mismatches returned 502 (all in `3.json`). Saved Markdown/JSON/JSONL only and documented the rejected results; multi-node stability and semantic quality remain unmeasured.
@@ -37,6 +39,7 @@ This file records concise, meaningful changes. It is not a session transcript.
 
 ### Fixed
 
+- Broadcast Baidu flight completion to every waiter and retain Redis-wrapper flights through bounded asynchronous writes, sharing ready results immediately. Deep-copy responses to isolate callers and writers. Local text/nmt/llm single/batch regressions cover overlapping requests, disabled caching, delayed/failed/timed-out writes, independent cancellation, and error cleanup; no real Baidu calls.
 - Normalize non-English Baidu source hints to `auto` across general text, nmt and llm, preserving English aliases and target mappings. Align single-cache keys and in-flight requests with that policy; cover actual form/JSON requests and detected response languages using local HTTP tests.
 - Returned explicit errors for synchronous provider panics on general, probe and fallback routes instead of swallowing or propagating the panic; verified probe state cleanup and retry after panic.
 - Removed placeholder dates and example components from project memory.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/XgzK/translate-services/internal/translation"
@@ -33,6 +34,8 @@ type CachedTranslationService struct {
 	enabled      bool                          // 是否启用缓存
 	writeTimeout time.Duration                 // 缓存写入超时时间
 	logger       *zerolog.Logger               // 日志器 (修复: 注入 Logger，保持一致性喵～)
+	flightMu     sync.Mutex
+	flights      map[string]*cacheFlight
 }
 
 // CachedServiceOption 缓存服务可选配置函数类型
@@ -76,6 +79,7 @@ func NewCachedTranslationService(
 		ttl:          ttl,
 		enabled:      cfg.Enabled,
 		writeTimeout: writeTimeout,
+		flights:      make(map[string]*cacheFlight),
 	}
 
 	// 应用可选配置
@@ -106,7 +110,14 @@ func (c *CachedTranslationService) TranslateWithModel(
 	if !c.enabled || c.cache == nil {
 		return c.service.TranslateWithModel(ctx, q, sl, tl, dt, model)
 	}
+	// 精确请求身份包括 dt 与原始文本，避免合并不同响应形状或原文的调用。
+	identity, _ := json.Marshal([]any{"single", q, sl, tl, model, dt})
+	return c.withCacheFlight(ctx, string(identity), func() (*translation.Response, func(), error) {
+		return c.translateSingleCached(ctx, q, sl, tl, dt, model)
+	})
+}
 
+func (c *CachedTranslationService) translateSingleCached(ctx context.Context, q, sl, tl string, dt []string, model string) (*translation.Response, func(), error) {
 	// 生成缓存键；provider 可提供清洗文本和跨语言别名。
 	serviceName := c.service.GetName()
 	variants := c.cacheKeyVariants(q, sl, tl, model, nil)
@@ -127,10 +138,10 @@ func (c *CachedTranslationService) TranslateWithModel(
 			if normalizer, ok := c.service.(translator.SingleResponseNormalizer); ok {
 				resp, err = normalizer.NormalizeSingleResponse(resp, q)
 				if err != nil {
-					return nil, err
+					return nil, nil, err
 				}
 			}
-			return resp, nil
+			return resp, nil, nil
 		}
 		c.logDebug().
 			Str("cache_event", "miss").
@@ -149,19 +160,18 @@ func (c *CachedTranslationService) TranslateWithModel(
 
 	resp, err := c.service.TranslateWithModel(ctx, q, sl, tl, dt, model)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if normalizer, ok := c.service.(translator.SingleResponseNormalizer); ok {
 		resp, err = normalizer.NormalizeSingleResponse(resp, q)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 
-	// 异步写入缓存（带超时控制，不阻塞响应喵～）
-	go c.saveToCacheWithTimeout(serviceName, q, sl, tl, model, resp)
-
-	return resp, nil
+	return resp, func() {
+		c.saveToCacheWithTimeout(serviceName, q, sl, tl, model, resp)
+	}, nil
 }
 
 func (c *CachedTranslationService) cacheKeyVariants(q, sl, tl, model string, resp *translation.Response) []translator.CacheKeyVariant {

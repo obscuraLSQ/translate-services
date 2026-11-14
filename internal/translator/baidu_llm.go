@@ -57,7 +57,8 @@ func (b *BaiduLLMTranslator) TranslateWithModel(ctx context.Context, q, sl, tl s
 	flight, owner := b.beginFlight(q, sl, tl)
 	if !owner {
 		select {
-		case result := <-flight.done:
+		case <-flight.done:
+			result := flight.result
 			if result.err != nil {
 				return nil, result.err
 			}

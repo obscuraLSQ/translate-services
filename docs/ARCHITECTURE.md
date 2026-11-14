@@ -1,6 +1,6 @@
 # Architecture
 
-Last verified: 2026-11-13
+Last verified: 2026-11-15
 
 ## System Overview
 
@@ -40,6 +40,10 @@ The independent `/translate/batch` route follows KISS's default custom aggregate
 ## Data And Storage
 
 The service has no local application database. Redis is optional and stores provider/model-aware translations with a default 72-hour TTL. Cache failures degrade to direct calls. Fallback circuit state is process-local and is not persisted across restarts or instances.
+
+Baidu `recentBaiduCache` is a per-adapter in-flight request map, not a completed-result TTL cache. `beginFlight` registers or finds compatible calls; `finishFlight` publishes the result, closes a notification channel for all waiters, and deletes the current entry after normal success/error returns. Each caller receives a deep response copy.
+
+Each enabled Redis decorator also coalesces identical requests from lookup through asynchronous write completion. Its request identity separates single/batch calls and includes original texts, languages, model, and single-call `dt`. Results are broadcast immediately; a ready flight remains reusable until the bounded write succeeds, fails, or times out, closing the previous duplicate-call window. Failed loads release waiters and records; a waiting caller can cancel independently. These maps are per-instance/process-local, require no TTL sweeper, and are released on process exit. Redis translations have their own TTL. See [cache lifecycle and diagrams](BAIDU_CACHE_LIFECYCLE.md).
 
 Single cache values retain their existing flattened format. Batch values serialize the complete response in `batch-v1-<provider>` namespaces, keyed by the JSON text sequence, source/target languages and model. Reads validate structure, and only valid results are written asynchronously with the configured TTL. Uncached monthly probes bypass both formats. Batch caching uses the explicitly requested language/model rather than single-route alias expansion.
 

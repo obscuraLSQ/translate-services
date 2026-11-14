@@ -1,6 +1,6 @@
 # Current State
 
-Last verified: 2026-11-13
+Last verified: 2026-11-15
 
 ## Implemented
 
@@ -14,6 +14,8 @@ Last verified: 2026-11-13
 - Batch leaves join multiple nonempty translations with newlines for one submitted node; multiple nodes require exact counts. Baidu single responses use the same join rule before/after cache access. Validation precedes batch caching and monthly recovery. Invalid results advance only this batch; invalid probes stay eligible. Final invalid llm results return 502.
 - Transient transport/timeout/HTTP 408/502/503/504 errors use the next tier without tripping quota circuits. Cancellation and other errors return directly. Panics return explicit errors and free probe state; llm errors return directly.
 - Text/NMT passed 78/78; LLM passed 68/78. One failed LLM sample was recaptured; its three source parts exactly reproduced the input and offline replay joins it. No full rerun; details: BAIDU_TEXT_EVALUATION.md.
+
+- Baidu flights broadcast to all waiters. Enabled Redis wrappers merge identical single/batch requests through bounded asynchronous writes, immediately sharing deep-copied results. Write success/failure/timeout removes records; waiter cancellation is independent. Local tests cover text/nmt/llm with caching enabled/disabled, delayed writes, errors and cleanup.
 
 ## In Progress
 
@@ -29,6 +31,8 @@ Last verified: 2026-11-13
 - In-flight merging and monthly circuit state are process-local; restarts or multiple instances can retry exhausted tiers.
 - Count checks cannot prove semantic completeness or order. Batch input uses existing Baidu cleaning, folds node whitespace, and excludes empty cleaned nodes; joined input is capped at 2,000 characters/6,000 bytes.
 - Rate limiting remains a deployment concern.
+
+- Cache lifecycle and two-page diagrams: [BAIDU_CACHE_LIFECYCLE.md](BAIDU_CACHE_LIFECYCLE.md). In-flight records and Redis completed translations have separate lifetimes.
 
 ## Active Entry Points
 
