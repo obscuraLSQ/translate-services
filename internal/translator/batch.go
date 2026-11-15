@@ -13,6 +13,8 @@ import (
 var ErrBatchResult = errors.New("invalid batch translation result")
 
 // BatchTranslationService 是可选能力，单条接口仍由 TranslationService 提供。
+// 成功时每个输入节点对应一个 Sentence，顺序不变且译文非空；失败返回 error。
+// 实现者自行处理上游协议与分段，不支持批量的服务由 TranslateBatch 顺序逐条调用。
 type BatchTranslationService interface {
 	TranslateBatch(context.Context, []string, string, string, string) (*translation.Response, error)
 }
@@ -24,7 +26,7 @@ type SingleResponseNormalizer interface {
 }
 
 // NormalizeSingleResponse 将一个 q 的多个非空句子按上游顺序合并为一个句子。
-// 多节点批量不会调用此函数，因此仍由 ValidateBatchResponse 严格检查数量。
+// 逐条模式只在各节点内部合并；原生多节点批量仍由 ValidateBatchResponse 严格检查数量。
 func NormalizeSingleResponse(response *translation.Response, original string) (*translation.Response, error) {
 	if response == nil || len(response.Sentences) <= 1 {
 		return response, nil
@@ -65,22 +67,21 @@ func ValidateBatchResponse(response *translation.Response, count int) error {
 	return nil
 }
 
-// TranslateBatch 调用可选批量能力；叶子结果只在一个待译节点时合并非空译文，多节点严格校验数量。
-// texts 必须是非空、已规范化的单行文本；HTTP 层负责过滤空节点和限制总大小。
+// TranslateBatch 优先调用可选批量能力，否则顺序逐条翻译；失败不返回部分结果。
+// texts 不得包含空白节点；HTTP 层负责清洗、过滤空节点和限制总大小。
 func TranslateBatch(ctx context.Context, service TranslationService, texts []string, sl, tl, model string) (*translation.Response, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := validateBatchInput(ctx, texts); err != nil {
+		return nil, err
+	}
 	var response *translation.Response
 	var err error
 	if batch, ok := service.(BatchTranslationService); ok {
 		response, err = batch.TranslateBatch(ctx, texts, sl, tl, model)
 	} else {
-		response, err = service.TranslateWithModel(ctx, strings.Join(texts, "\n"), sl, tl, []string{"t"}, model)
-		if err == nil && len(texts) == 1 && response != nil && len(response.Sentences) > 1 {
-			response, err = NormalizeSingleResponse(response, texts[0])
-		}
-	}
-	if errors.Is(err, errInvalidBaiduResult) {
-		// 适配器会提前拒绝空 trans_result/空译文，批量路径仍应整批降级。
-		err = fmt.Errorf("%w: %v", ErrBatchResult, err)
+		response, err = translateBatchSequential(ctx, service, texts, sl, tl, model)
 	}
 	if err == nil {
 		err = ValidateBatchResponse(response, len(texts))
@@ -89,4 +90,60 @@ func TranslateBatch(ctx context.Context, service TranslationService, texts []str
 		return nil, err
 	}
 	return response, nil
+}
+
+func validateBatchInput(ctx context.Context, texts []string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if len(texts) == 0 {
+		return fmt.Errorf("%w: no input segments", ErrBatchResult)
+	}
+	for i, text := range texts {
+		if strings.TrimSpace(text) == "" {
+			return fmt.Errorf("%w: empty input at index %d", ErrBatchResult, i)
+		}
+	}
+	return nil
+}
+
+func translateBatchSequential(ctx context.Context, service TranslationService, texts []string, sl, tl, model string) (*translation.Response, error) {
+	result := &translation.Response{Sentences: make([]translation.Sentence, 0, len(texts))}
+	for i, text := range texts {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		var response *translation.Response
+		var err error
+		if model == "" {
+			response, err = service.Translate(ctx, text, sl, tl, []string{"t"})
+		} else {
+			response, err = service.TranslateWithModel(ctx, text, sl, tl, []string{"t"}, model)
+		}
+		if err == nil {
+			response, err = NormalizeSingleResponse(response, text)
+		}
+		if err == nil {
+			err = ValidateBatchResponse(response, 1)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("batch segment %d: %w", i, err)
+		}
+		sentence := response.Sentences[0]
+		sentence.Orig = text
+		result.Sentences = append(result.Sentences, sentence)
+		if i == 0 {
+			result.Src = response.Src
+		} else if result.Src != response.Src {
+			// 当前批量响应只有公共源语言，不将首节点的检测结果冒充所有节点的语言。
+			result.Src = ""
+		}
+	}
+	if result.Src == "" {
+		result.Src = sl
+		if result.Src == "" {
+			result.Src = "auto"
+		}
+	}
+	return result, nil
 }

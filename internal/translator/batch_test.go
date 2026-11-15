@@ -21,6 +21,11 @@ func batchResponse(texts ...string) *translation.Response {
 	return response
 }
 
+// 百度降级夹具显式提供聚合能力，保留一次上游调用的数量校验语义。
+func (p *fallbackTestProvider) TranslateBatch(ctx context.Context, texts []string, sl, tl, model string) (*translation.Response, error) {
+	return translateBaiduBatch(ctx, p, texts, sl, tl, model)
+}
+
 func TestBatchSingleNodeJoinsOnlyNonemptyTranslations(t *testing.T) {
 	for _, test := range []struct {
 		name   string

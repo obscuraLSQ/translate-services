@@ -33,6 +33,13 @@ func (p *batchTestProvider) TranslateWithModel(_ context.Context, q, sl, tl stri
 }
 func (p *batchTestProvider) GetName() string { return p.name }
 func (*batchTestProvider) IsAvailable() bool { return true }
+func (p *batchTestProvider) TranslateBatch(ctx context.Context, texts []string, sl, tl, model string) (*translation.Response, error) {
+	response, err := p.TranslateWithModel(ctx, strings.Join(texts, "\n"), sl, tl, []string{"t"}, model)
+	if err == nil && len(texts) == 1 {
+		response, err = translator.NormalizeSingleResponse(response, texts[0])
+	}
+	return response, err
+}
 func (p *batchTestProvider) NormalizeSingleResponse(response *translation.Response, original string) (*translation.Response, error) {
 	return translator.NormalizeSingleResponse(response, original)
 }

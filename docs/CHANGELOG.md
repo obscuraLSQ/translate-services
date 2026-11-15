@@ -6,6 +6,7 @@ This file records concise, meaningful changes. It is not a session transcript.
 
 ### Added
 
+- Complete optional batch dispatch: explicit Baidu text/NMT/LLM aggregation preserves strict count validation; providers without batch support translate nodes sequentially with ordered results and per-node sentence joining. Failures stop without partial results. Local regressions cover native dispatch, cancellation, validation, failed-batch cache exclusion, and real DeepLX adapter success through batch/cache/Google routes; no paid upstream calls. HTTP cleaning/limits and DeepLX failure semantics remain unchanged.
 - Recorded 18 initial local Baidu cache/concurrency review cases that reproduced an asynchronous-write duplicate-call window and lost notifications with multiple flight waiters; retained historical diagnostic evidence separately from repair regressions.
 - Documented Baidu in-flight request deduplication separately from Redis translation caching, including normal cleanup, TTL, shutdown behavior and memory considerations; added editable two-page Draw.io diagrams and Markdown images. Runtime behavior unchanged.
 - Accept upstream sentence splitting for one submitted batch node by joining nonempty translations in order with newlines before caching/fallback/monthly recovery; keep exact counts for multiple nodes and preserve other providers' Google single-route responses. One recaptured LLM failure contained three normal sentence parts; offline replay and regression tests confirm the new handling. No full corpus rerun.

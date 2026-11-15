@@ -1,12 +1,13 @@
 # Current State
 
-Last verified: 2026-11-15
+Last verified: 2026-11-16
 
 ## Implemented
 
 - `main.go` starts Echo with graceful shutdown.
 - `internal/server` exposes Google-compatible single-text (GET query and POST JSON/form, including KISS Translator's Google custom endpoint) and HTML document routes, `/translate_a/element.js`, `/healthz`, and Prometheus `/metrics`; configured `server.access_token` requires `Authorization: Bearer <token>` on protected routes, with CORS preflight handled before authentication.
 - `POST /translate/batch` implements KISS default aggregate `texts/from/to` JSON and ordered `{text,src}` array responses without Hooks. It shares the single-route provider and quota circuits. Baidu single Google routes also merge multiple nonempty sentences from one q into one sentence; other providers keep their existing response shape.
+- Optional batch dispatch is explicit: Baidu text/NMT/LLM aggregate with newlines; providers without batch support run sequential single calls, joining sentences only within each node. Native multi-node counts stay strict; failures stop without partial results or caching.
 - Providers implement DeepLX and Baidu with context deadlines.
 - Baidu adapters clean text and pace requests at 100 ms per instance. English stays `en`; other source hints become `auto`, including single-cache keys and in-flight merging. Targets stay unchanged.
 - With `translation.baidu_fallback_enabled`, `54004` advances general text -> fixed `nmt` -> fixed `llm`. Each tier has its own adapter and model-aware cache. Request/configured model overrides do not change this order; direct provider mode remains unchanged.
@@ -31,6 +32,7 @@ Last verified: 2026-11-15
 - In-flight merging and monthly circuit state are process-local; restarts or multiple instances can retry exhausted tiers.
 - Count checks cannot prove semantic completeness or order. Batch input uses existing Baidu cleaning, folds node whitespace, and excludes empty cleaned nodes; joined input is capped at 2,000 characters/6,000 bytes.
 - Rate limiting remains a deployment concern.
+- Batch HTTP cleaning/limits remain Baidu-oriented; DeepLX still returns original text on upstream failure. Generic batch dispatch cannot identify that as a provider error.
 
 - Cache lifecycle and two-page diagrams: [BAIDU_CACHE_LIFECYCLE.md](BAIDU_CACHE_LIFECYCLE.md). In-flight records and Redis completed translations have separate lifetimes.
 
