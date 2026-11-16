@@ -1,10 +1,10 @@
 # Architecture
 
-Last verified: 2026-11-16
+Last verified: 2026-11-17
 
 ## System Overview
 
-The executable loads `config.Config`, creates a structured logger and `server.Server`, then starts an Echo HTTP server. The server selects a `translator.TranslationService`, optionally enables Baidu quota fallback, applies per-provider Redis caching, and dispatches HTTP requests.
+The executable loads `config.Config`, creates a structured logger and `server.Server`, then starts an Echo HTTP server. The server selects a `translation.TranslationService`, optionally enables Baidu quota fallback, applies per-provider Redis caching, and dispatches HTTP requests.
 
 ## Components
 
@@ -13,13 +13,15 @@ The executable loads `config.Config`, creates a structured logger and `server.Se
 | Application | Load config, log startup, handle signals/shutdown | `main.go` | Implemented |
 | Configuration | YAML file, environment overrides, validation/defaults | `internal/config` | Implemented |
 | HTTP server | Echo routes, middleware, request validation, error mapping | `internal/server` | Implemented |
-| Provider abstraction | Common interface and service factory | `internal/translator/interface.go`, `factory.go` | Implemented |
+| Translation contracts | Service/capability interfaces, response types, structural validation | `internal/translation` | Implemented |
+| Generic batch dispatch | Native batch or sequential single calls | `internal/service/batch.go` | Implemented |
+| Provider factory/config | Provider construction and adapter configuration | `internal/translator/factory.go`, `config.go` | Implemented |
 | DeepLX adapter | JSON HTTP translation with retries and model support | `internal/translator/translator.go`, `google_adapter.go` | Implemented |
 | Baidu adapter | Signed form requests, language mapping, throttling/limits | `internal/translator/baidu.go`, `baidu_runtime.go` | Implemented |
 | Baidu LLM adapter | API-key JSON requests with model and reference configuration, shared request merging/throttling | `internal/translator/baidu_llm.go`, `baidu_runtime.go` | Implemented |
 | Baidu fallback | Nested general -> nmt -> llm routing, independent monthly machine-tier probes | `internal/translator/baidu_fallback.go` | Implemented |
 | Cache decorator | Redis lookup/write around provider calls | `internal/cache` | Implemented |
-| Response model | Google-compatible translation/document payloads | `internal/translation` | Implemented |
+| Google HTTP helpers | Document response builders and element script | `internal/server/googlecompat` | Implemented |
 
 ## Data Flow
 
@@ -33,7 +35,11 @@ The executable loads `config.Config`, creates a structured logger and `server.Se
 
 ## Interfaces And Contracts
 
-`translator.TranslationService` requires `Translate`, `TranslateWithModel`, `GetName`, and `IsAvailable`. The HTTP compatibility contract is implemented by `POST /translate_a/single` and `POST /translate_a/t`; support routes are `GET /translate_a/element.js`, `/healthz`, and `/metrics`.
+`translation.TranslationService` requires `Translate`, `TranslateWithModel`, `GetName`, and `IsAvailable`. Optional batch, single-response normalization and cache-key-variant capabilities live alongside response types and structural validation in `internal/translation`, which imports only standard-library packages. `internal/service` depends only on these contracts; cache production code depends on contracts and generic orchestration, not provider implementations. Providers depend on contracts and orchestration. HTTP helpers depend on contracts and language utilities.
+
+Temporary: `internal/translator` retains interface aliases and forwarding functions during migration. Provider configuration/factory and server-side construction remain in their existing packages; moving vendor implementations and HTTP Baidu cleaning/limits is Planned. Interface signatures, response JSON, configuration fields, routes, cache keys and fallback behavior are preserved.
+
+The HTTP compatibility contract is implemented by `POST /translate_a/single` and `POST /translate_a/t`; support routes are `GET /translate_a/element.js`, `/healthz`, and `/metrics`.
 
 The independent `/translate/batch` route follows KISS's default custom aggregate protocol, requiring no Hooks. Array positions provide batch identity; IDs are not sent upstream. Count validation cannot establish semantic completeness or detect reordered translations. The backend never guesses boundaries by splitting translated newlines.
 

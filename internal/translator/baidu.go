@@ -281,7 +281,7 @@ func baiduSign(appID, query, salt, appKey string) string {
 func (b *BaiduTranslator) GetName() string { return "Baidu" }
 
 func (*BaiduTranslator) NormalizeSingleResponse(response *translation.Response, original string) (*translation.Response, error) {
-	return NormalizeSingleResponse(response, original)
+	return translation.NormalizeSingleResponse(response, original)
 }
 
 // IsAvailable 检查百度配置是否可用，参数: 无，返回: 配置是否可用

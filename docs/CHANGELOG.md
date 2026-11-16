@@ -32,6 +32,7 @@ This file records concise, meaningful changes. It is not a session transcript.
 
 ### Changed
 
+- Extract provider-independent interfaces, response validation and shared types into stdlib-only `internal/translation`; move generic batch dispatch to `internal/service` and Google HTTP helpers to `internal/server/googlecompat`. Retain temporary translator compatibility aliases/forwarders. Cache production code no longer imports providers; routes, configuration and behavior are unchanged. Full local test suite passes.
 - Route transient Baidu transport failures, provider timeouts and upstream 408/502/503/504 to the next tier for that request without monthly circuit changes; transient monthly probe failures remain eligible on the next request, while permanent errors return directly.
 - Extended quota fallback to general text -> nmt -> llm. General and nmt independently probe uncached providers next Beijing month; final llm errors return directly. Fallback tiers pin their model types regardless of request/configuration overrides; direct provider mode retains model selection.
 - Increased Baidu general and LLM translation pacing to 10 QPS per adapter instance using the shared runtime policy.

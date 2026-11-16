@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/XgzK/translate-services/internal/translation"
-	"github.com/XgzK/translate-services/internal/translator"
 )
 
 func TestNewCachedTranslationServiceDefaultsTTL(t *testing.T) {
@@ -26,8 +25,8 @@ func (cacheVariantService) TranslateWithModel(context.Context, string, string, s
 }
 func (cacheVariantService) GetName() string   { return "Baidu" }
 func (cacheVariantService) IsAvailable() bool { return true }
-func (cacheVariantService) CacheKeyVariants(q, sl, tl, model string) []translator.CacheKeyVariant {
-	return []translator.CacheKeyVariant{
+func (cacheVariantService) CacheKeyVariants(q, sl, tl, model string) []translation.CacheKeyVariant {
+	return []translation.CacheKeyVariant{
 		{Text: q, SourceLang: sl, TargetLang: tl, Model: model},
 		{Text: q, SourceLang: "auto", TargetLang: tl, Model: model},
 	}

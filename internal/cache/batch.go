@@ -4,14 +4,14 @@ import (
 	"context"
 	"encoding/json"
 
+	translationservice "github.com/XgzK/translate-services/internal/service"
 	"github.com/XgzK/translate-services/internal/translation"
-	"github.com/XgzK/translate-services/internal/translator"
 )
 
 // TranslateBatch 使用独立命名空间保存完整分段，避免单条缓存扁平化结果。
 func (c *CachedTranslationService) TranslateBatch(ctx context.Context, texts []string, sl, tl, model string) (*translation.Response, error) {
 	if !c.enabled || c.cache == nil {
-		return translator.TranslateBatch(ctx, c.service, texts, sl, tl, model)
+		return translationservice.TranslateBatch(ctx, c.service, texts, sl, tl, model)
 	}
 	identity, _ := json.Marshal([]any{"batch", texts, sl, tl, model})
 	return c.withCacheFlight(ctx, string(identity), func() (*translation.Response, func(), error) {
@@ -28,11 +28,11 @@ func (c *CachedTranslationService) translateBatchCached(ctx context.Context, tex
 	key := c.keyGenerator.Generate("batch-v1-"+c.service.GetName(), string(encoded), sl, tl, model)
 	if data, err := c.cache.Get(ctx, key); err == nil && len(data) > 0 {
 		var response translation.Response
-		if json.Unmarshal(data, &response) == nil && translator.ValidateBatchResponse(&response, len(texts)) == nil {
+		if json.Unmarshal(data, &response) == nil && translation.ValidateBatchResponse(&response, len(texts)) == nil {
 			return &response, nil, nil
 		}
 	}
-	response, err := translator.TranslateBatch(ctx, c.service, texts, sl, tl, model)
+	response, err := translationservice.TranslateBatch(ctx, c.service, texts, sl, tl, model)
 	if err != nil {
 		return nil, nil, err
 	}

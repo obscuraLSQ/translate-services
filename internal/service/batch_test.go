@@ -1,4 +1,4 @@
-package translator
+package service
 
 import (
 	"context"
@@ -94,7 +94,7 @@ func TestBatchSequentialStopsWithoutPartialResults(t *testing.T) {
 				}
 			}}
 			response, err := TranslateBatch(ctx, p, []string{"one", "two", "three"}, "en", "zh", "")
-			expectedErr, expectedCalls := ErrBatchResult, 2
+			expectedErr, expectedCalls := translation.ErrBatchResult, 2
 			if failure == "error" {
 				expectedErr = want
 			} else if failure == "cancel" {
@@ -148,7 +148,7 @@ func TestBatchNativeDispatchIsStrictAndNeverRetriesAsSingles(t *testing.T) {
 				if response != nil || !errors.Is(err, want) {
 					t.Fatalf("response=%v err=%v", response, err)
 				}
-			} else if response != nil || !errors.Is(err, ErrBatchResult) {
+			} else if response != nil || !errors.Is(err, translation.ErrBatchResult) {
 				t.Fatalf("response=%v err=%v", response, err)
 			}
 		})
@@ -161,7 +161,7 @@ func TestBatchRejectsInvalidInputBeforeCallingProvider(t *testing.T) {
 		return nil, nil
 	}}
 	for _, texts := range [][]string{nil, {}, {"one", " \n"}} {
-		if response, err := TranslateBatch(context.Background(), p, texts, "en", "zh", ""); response != nil || !errors.Is(err, ErrBatchResult) {
+		if response, err := TranslateBatch(context.Background(), p, texts, "en", "zh", ""); response != nil || !errors.Is(err, translation.ErrBatchResult) {
 			t.Fatalf("response=%v err=%v", response, err)
 		}
 	}
@@ -204,4 +204,12 @@ func TestBatchSequentialUsesTranslateWhenModelIsAbsent(t *testing.T) {
 	if _, err := TranslateBatch(context.Background(), p, []string{"one"}, "en", "zh", ""); err != nil || translateCalls != 1 || modelCalls != 0 {
 		t.Fatalf("translate=%d model=%d err=%v", translateCalls, modelCalls, err)
 	}
+}
+
+func batchResponse(texts ...string) *translation.Response {
+	response := &translation.Response{Src: "en"}
+	for _, text := range texts {
+		response.Sentences = append(response.Sentences, translation.Sentence{Trans: text})
+	}
+	return response
 }

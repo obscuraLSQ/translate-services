@@ -1,4 +1,4 @@
-package translation
+package googlecompat
 
 import (
 	"regexp"

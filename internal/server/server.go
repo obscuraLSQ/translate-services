@@ -16,6 +16,7 @@ import (
 
 	"github.com/XgzK/translate-services/internal/cache"
 	"github.com/XgzK/translate-services/internal/config"
+	"github.com/XgzK/translate-services/internal/server/googlecompat"
 	"github.com/XgzK/translate-services/internal/translation"
 	"github.com/XgzK/translate-services/internal/translator"
 )
@@ -23,7 +24,7 @@ import (
 // Server 服务器结构 (封装翻译服务喵～)
 type Server struct {
 	echo               *echo.Echo
-	translationService translator.TranslationService
+	translationService translation.TranslationService
 	config             *config.Config
 	logger             *zerolog.Logger
 	startedAt          time.Time
@@ -31,7 +32,7 @@ type Server struct {
 }
 
 type Dependencies struct {
-	TranslationService translator.TranslationService
+	TranslationService translation.TranslationService
 }
 
 type translateRequest struct {
@@ -91,7 +92,7 @@ func New(cfg *config.Config, logger *zerolog.Logger, deps *Dependencies) (*Serve
 				Msg("Redis 缓存初始化完成")
 		}
 	}
-	withCache := func(provider translator.TranslationService) translator.TranslationService {
+	withCache := func(provider translation.TranslationService) translation.TranslationService {
 		if cacheInstance == nil {
 			return provider
 		}
@@ -132,11 +133,11 @@ func New(cfg *config.Config, logger *zerolog.Logger, deps *Dependencies) (*Serve
 }
 
 type baiduFallbackServices struct {
-	nmt translator.TranslationService
-	llm translator.TranslationService
+	nmt translation.TranslationService
+	llm translation.TranslationService
 }
 
-func newBaiduFallbackChain(primary translator.TranslationService, tiers *baiduFallbackServices, withCache func(translator.TranslationService) translator.TranslationService) (*translator.BaiduFallbackService, error) {
+func newBaiduFallbackChain(primary translation.TranslationService, tiers *baiduFallbackServices, withCache func(translation.TranslationService) translation.TranslationService) (*translator.BaiduFallbackService, error) {
 	nmt, err := translator.NewBaiduNMTFallbackService(withCache(tiers.nmt), tiers.nmt, withCache(tiers.llm))
 	if err != nil {
 		return nil, err
@@ -171,7 +172,7 @@ func selectBaiduFallback(cfg *config.Config, deps *Dependencies) (*baiduFallback
 }
 
 // selectTranslationService 选择翻译服务，参数: 配置和测试依赖，返回: 翻译服务实例或错误
-func selectTranslationService(cfg *config.Config, deps *Dependencies) (translator.TranslationService, error) {
+func selectTranslationService(cfg *config.Config, deps *Dependencies) (translation.TranslationService, error) {
 	if deps != nil && deps.TranslationService != nil {
 		return deps.TranslationService, nil
 	}
@@ -308,7 +309,7 @@ func (s *Server) translateHandler(c echo.Context) error {
 			Msg("翻译返回为空")
 		return BadGatewayWithDetails(c, ErrCodeServiceUnavailable, "translation service unavailable", "empty response from translation provider")
 	}
-	if normalizer, ok := s.translationService.(translator.SingleResponseNormalizer); ok {
+	if normalizer, ok := s.translationService.(translation.SingleResponseNormalizer); ok {
 		resp, err = normalizer.NormalizeSingleResponse(resp, q)
 		if err != nil {
 			s.logger.Warn().Err(err).Str("handler", "translate_single").Msg("单条翻译结果无法归一化")
@@ -377,13 +378,13 @@ func (s *Server) translateDocumentHandler(c echo.Context) error {
 		})
 	}
 
-	resp := translation.BuildDocumentResponse(q, c.QueryParam("sl"))
+	resp := googlecompat.BuildDocumentResponse(q, c.QueryParam("sl"))
 	return c.JSON(http.StatusOK, resp)
 }
 
 // elementHandler 返回元素脚本，参数: Echo 上下文，返回: 处理结果的错误
 func (s *Server) elementHandler(c echo.Context) error {
-	js := translation.ElementScript()
+	js := googlecompat.ElementScript()
 	return c.Blob(http.StatusOK, "text/javascript; charset=utf-8", []byte(js))
 }
 

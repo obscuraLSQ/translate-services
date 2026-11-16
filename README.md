@@ -166,14 +166,16 @@ Redis 翻译缓存默认有效期为 3 天（`cache.ttl: "72h"`），缓存键�
 ├── main.go                # 服务入口，加载配置并启动 Echo
 ├── internal/config        # 配置解析与校验
 ├── internal/server        # Echo 服务、路由、中间件与 Handler
-├── internal/translation   # Google Translate 兼容结构、构造器
-└── internal/translator    # 通用翻译接口、工厂与供应商实现
+├── internal/server/googlecompat # 谷歌兼容响应构造器和元素脚本
+├── internal/translation   # 底层翻译契约、响应类型与结构校验（仅依赖标准库）
+├── internal/service       # 通用批量编排：原生批量或逐条调用
+└── internal/translator    # 工厂、供应商实现及迁移期兼容入口
 ```
 
 ## 开发与测试
 
 - 运行单元测试：`go test ./...`
-- 推荐为自定义翻译提供商实现 `internal/translator` 下的接口，并通过 `NewFactory` 注册。
+- 自定义翻译提供商实现 `internal/translation.TranslationService`，可选实现 `BatchTranslationService`；当前在 `internal/translator` 的工厂中增加构造分支。
 - 提交前请确保 `go fmt ./...`、`go vet ./...` 能顺利通过，以维持代码质量。
 
 ## 部署建议

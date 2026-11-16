@@ -114,15 +114,15 @@ func (b *BaiduLLMTranslator) translateDirect(ctx context.Context, q, sl, tl stri
 func (b *BaiduLLMTranslator) GetName() string { return "BaiduLLM" }
 
 func (*BaiduLLMTranslator) NormalizeSingleResponse(response *translation.Response, original string) (*translation.Response, error) {
-	return NormalizeSingleResponse(response, original)
+	return translation.NormalizeSingleResponse(response, original)
 }
 func (b *BaiduLLMTranslator) IsAvailable() bool {
 	return strings.TrimSpace(b.config.AppID) != "" && strings.TrimSpace(b.config.APIKey) != "" && strings.TrimSpace(b.config.BaseURL) != ""
 }
 
-func (b *BaiduLLMTranslator) CacheKeyVariants(q, sl, tl, model string) []CacheKeyVariant {
+func (b *BaiduLLMTranslator) CacheKeyVariants(q, sl, tl, model string) []translation.CacheKeyVariant {
 	if strings.TrimSpace(model) == "" {
 		model = strings.TrimSpace(b.config.ModelType)
 	}
-	return []CacheKeyVariant{{Text: cleanBaiduText(q), SourceLang: baiduSourceLanguage(sl), TargetLang: tl, Model: model}}
+	return []translation.CacheKeyVariant{{Text: cleanBaiduText(q), SourceLang: baiduSourceLanguage(sl), TargetLang: tl, Model: model}}
 }

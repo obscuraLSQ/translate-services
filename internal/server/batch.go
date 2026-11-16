@@ -7,6 +7,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	translationservice "github.com/XgzK/translate-services/internal/service"
 	"github.com/XgzK/translate-services/internal/translator"
 	"github.com/labstack/echo/v4"
 )
@@ -61,7 +62,7 @@ func (s *Server) translateBatchHandler(c echo.Context) error {
 
 	ctx, cancel := context.WithTimeout(c.Request().Context(), time.Duration(s.config.Server.GetRequestTimeout())*time.Second)
 	defer cancel()
-	response, err := translator.TranslateBatch(ctx, s.translationService, texts, request.From, request.To, s.config.Translation.Model)
+	response, err := translationservice.TranslateBatch(ctx, s.translationService, texts, request.From, request.To, s.config.Translation.Model)
 	if err != nil {
 		s.logger.Warn().Err(err).Str("handler", "translate_batch").Int("segments", len(texts)).Msg("批量翻译失败")
 		return BadGatewayWithDetails(c, ErrCodeTranslationFailed, "batch translation failed", err.Error())

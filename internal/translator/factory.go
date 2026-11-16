@@ -3,6 +3,8 @@ package translator
 import (
 	"fmt"
 	"strings"
+
+	"github.com/XgzK/translate-services/internal/translation"
 )
 
 // ServiceType 翻译服务类型 (枚举模式喵～)
@@ -31,7 +33,7 @@ func NewFactory() *TranslationServiceFactory {
 func (f *TranslationServiceFactory) CreateService(
 	serviceType ServiceType,
 	config *TranslationServiceConfig,
-) (TranslationService, error) {
+) (translation.TranslationService, error) {
 	if config == nil {
 		return nil, fmt.Errorf("配置不能为空")
 	}
@@ -79,7 +81,7 @@ func (f *TranslationServiceFactory) CreateService(
 // createDeepLXService 创建 DeepLX 服务，参数: 配置，返回: DeepLX 翻译服务或错误
 func (f *TranslationServiceFactory) createDeepLXService(
 	config *TranslationServiceConfig,
-) (TranslationService, error) {
+) (translation.TranslationService, error) {
 	// 使用完整配置创建服务（包含 Timeout、BaseURL 等）
 	service, err := NewGoogleTranslatorWithConfig(config)
 	if err != nil {
@@ -93,7 +95,7 @@ func (f *TranslationServiceFactory) createDeepLXService(
 func (f *TranslationServiceFactory) CreateServiceSimple(
 	serviceType ServiceType,
 	apiKey string,
-) (TranslationService, error) {
+) (translation.TranslationService, error) {
 	return f.CreateService(serviceType, &TranslationServiceConfig{
 		APIKey: apiKey,
 	})
