@@ -8,6 +8,8 @@
 - 聚合翻译：按需开启或关闭
 - API Key：填写后端 `server.access_token`；未启用访问令牌时留空
 
+访问令牌由下面 Hook 的 `args.key` 读取，无需修改代码；文档示例中不要填写实际凭据。
+
 Request Hook：
 
 ```javascript
