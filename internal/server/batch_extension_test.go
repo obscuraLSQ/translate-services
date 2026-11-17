@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/XgzK/translate-services/internal/cache"
-	"github.com/XgzK/translate-services/internal/config"
-	"github.com/XgzK/translate-services/internal/translation"
-	"github.com/XgzK/translate-services/internal/translator"
+	"github.com/obscuraLSQ/translate-services/internal/cache"
+	"github.com/obscuraLSQ/translate-services/internal/config"
+	"github.com/obscuraLSQ/translate-services/internal/translation"
+	"github.com/obscuraLSQ/translate-services/internal/translator"
 )
 
 func TestSingleOnlyProviderSupportsBatchCacheAndGoogleRoute(t *testing.T) {

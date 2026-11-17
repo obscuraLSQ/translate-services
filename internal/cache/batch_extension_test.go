@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/XgzK/translate-services/internal/translation"
+	"github.com/obscuraLSQ/translate-services/internal/translation"
 )
 
 func TestSequentialBatchFailureDoesNotCachePartialResults(t *testing.T) {

@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/XgzK/translate-services/internal/translation"
+	"github.com/obscuraLSQ/translate-services/internal/translation"
 )
 
 // TranslateBatch 优先调用可选批量能力，否则顺序逐条翻译；失败不返回部分结果。

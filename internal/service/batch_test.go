@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/XgzK/translate-services/internal/translation"
+	"github.com/obscuraLSQ/translate-services/internal/translation"
 )
 
 // 只实现单条接口，避免测试误走原生批量分支。
