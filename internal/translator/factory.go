@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/obscuraLSQ/translate-services/internal/provider/baidu"
+	"github.com/obscuraLSQ/translate-services/internal/provider/deeplx"
 	"github.com/obscuraLSQ/translate-services/internal/translation"
 )
 
@@ -40,22 +42,16 @@ func (f *TranslationServiceFactory) CreateService(
 
 	switch strings.ToLower(string(serviceType)) {
 	case string(ServiceTypeDeepLX):
-		if config.APIKey == "" {
-			return nil, fmt.Errorf("DeepLX API 密钥不能为空")
-		}
 		return f.createDeepLXService(config)
 
 	case string(ServiceTypeBaidu):
-		if config.Baidu.AppID == "" || config.Baidu.AppKey == "" {
-			return nil, fmt.Errorf("百度翻译需要 app id 和 app key")
-		}
-		service, err := NewBaiduTranslator(config.Baidu)
+		service, err := baidu.NewBaiduTranslator(config.Baidu)
 		if err != nil {
 			return nil, fmt.Errorf("创建百度翻译服务失败: %w", err)
 		}
 		return service, nil
 	case string(ServiceTypeBaiduLLM):
-		service, err := NewBaiduLLMTranslator(config.BaiduLLM)
+		service, err := baidu.NewBaiduLLMTranslator(config.BaiduLLM)
 		if err != nil {
 			return nil, fmt.Errorf("创建百度大模型翻译服务失败: %w", err)
 		}
@@ -83,7 +79,7 @@ func (f *TranslationServiceFactory) createDeepLXService(
 	config *TranslationServiceConfig,
 ) (translation.TranslationService, error) {
 	// 使用完整配置创建服务（包含 Timeout、BaseURL 等）
-	service, err := NewGoogleTranslatorWithConfig(config)
+	service, err := deeplx.NewGoogleTranslatorWithConfig(deepLXConfig(config))
 	if err != nil {
 		return nil, fmt.Errorf("创建 DeepLX 服务失败: %w", err)
 	}

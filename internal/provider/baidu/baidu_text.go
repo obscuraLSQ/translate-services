@@ -1,4 +1,4 @@
-package translator
+package baidu
 
 import (
 	"regexp"
@@ -33,4 +33,9 @@ func (b *BaiduTranslator) CacheKeyVariants(q, sl, tl, model string) []translatio
 		variants = append(variants, translation.CacheKeyVariant{Text: cleaned, SourceLang: "auto", TargetLang: tl, Model: model})
 	}
 	return variants
+}
+
+// NormalizeBatchText cleans a node and folds it into one upstream line.
+func NormalizeBatchText(text string) string {
+	return strings.Join(strings.Fields(cleanBaiduText(text)), " ")
 }

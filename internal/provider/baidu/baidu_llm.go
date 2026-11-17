@@ -1,10 +1,11 @@
-package translator
+package baidu
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/obscuraLSQ/translate-services/internal/httpclient"
 	"log"
 	"net/http"
 	"strings"
@@ -14,12 +15,12 @@ import (
 
 // BaiduLLMTranslator 调用百度大模型文本翻译接口。该适配器与 BaiduTranslator 完全独立。
 type BaiduLLMTranslator struct {
-	config BaiduLLMConfig
+	config LLMConfig
 	client *http.Client
 	baiduRuntime
 }
 
-func NewBaiduLLMTranslator(config BaiduLLMConfig) (*BaiduLLMTranslator, error) {
+func NewBaiduLLMTranslator(config LLMConfig) (*BaiduLLMTranslator, error) {
 	if strings.TrimSpace(config.AppID) == "" {
 		return nil, errors.New("百度大模型翻译 AppID 不能为空")
 	}
@@ -29,7 +30,7 @@ func NewBaiduLLMTranslator(config BaiduLLMConfig) (*BaiduLLMTranslator, error) {
 	if strings.TrimSpace(config.BaseURL) == "" {
 		return nil, errors.New("百度大模型翻译 URL 不能为空")
 	}
-	return &BaiduLLMTranslator{config: config, client: defaultHTTPClient(defaultBaiduClientTimeout), baiduRuntime: newBaiduRuntime()}, nil
+	return &BaiduLLMTranslator{config: config, client: httpclient.New(defaultBaiduClientTimeout), baiduRuntime: newBaiduRuntime()}, nil
 }
 
 func (b *BaiduLLMTranslator) Translate(ctx context.Context, q, sl, tl string, dt []string) (*translation.Response, error) {
@@ -42,11 +43,11 @@ func (b *BaiduLLMTranslator) TranslateWithModel(ctx context.Context, q, sl, tl s
 	}
 	sl = baiduSourceLanguage(sl)
 	q = cleanBaiduText(q)
-	if len([]rune(q)) > maxBaiduQueryChars {
-		return nil, fmt.Errorf("百度翻译文本超过 %d 字符限制", maxBaiduQueryChars)
+	if len([]rune(q)) > MaxQueryChars {
+		return nil, fmt.Errorf("百度翻译文本超过 %d 字符限制", MaxQueryChars)
 	}
-	if len([]byte(q)) > maxBaiduQueryBytes {
-		return nil, fmt.Errorf("百度翻译文本超过 %d 字节限制", maxBaiduQueryBytes)
+	if len([]byte(q)) > MaxQueryBytes {
+		return nil, fmt.Errorf("百度翻译文本超过 %d 字节限制", MaxQueryBytes)
 	}
 	if strings.TrimSpace(q) == "" {
 		return nil, errors.New("翻译文本不能为空")

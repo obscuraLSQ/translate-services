@@ -1,4 +1,4 @@
-package translator
+package deeplx
 
 import (
 	"context"
@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/obscuraLSQ/translate-services/internal/httpclient"
 )
 
 // TranslationRequest 翻译请求结构，参数: 无，返回: 无
@@ -70,14 +72,14 @@ func NewTranslator(apiKey string) (*DeepLXTranslator, error) {
 	return &DeepLXTranslator{
 		apiKey:          apiKey,
 		baseURL:         defaultBaseURL,
-		httpClient:      defaultHTTPClient(defaultClientTimeout),
+		httpClient:      httpclient.New(defaultClientTimeout),
 		requestTimeout:  defaultRequestTimeout,
 		maxRetryAttempt: defaultMaxRetryAttempt,
 	}, nil
 }
 
 // NewTranslatorWithConfig 使用配置创建翻译器，参数: 配置对象，返回: DeepLXTranslator 指针或错误
-func NewTranslatorWithConfig(config *TranslationServiceConfig) (*DeepLXTranslator, error) {
+func NewTranslatorWithConfig(config *Config) (*DeepLXTranslator, error) {
 	if config == nil {
 		return nil, fmt.Errorf("配置不能为空")
 	}
@@ -102,7 +104,7 @@ func NewTranslatorWithConfig(config *TranslationServiceConfig) (*DeepLXTranslato
 	return &DeepLXTranslator{
 		apiKey:          config.APIKey,
 		baseURL:         baseURL,
-		httpClient:      defaultHTTPClient(clientTimeout),
+		httpClient:      httpclient.New(clientTimeout),
 		requestTimeout:  requestTimeout,
 		maxRetryAttempt: defaultMaxRetryAttempt,
 	}, nil

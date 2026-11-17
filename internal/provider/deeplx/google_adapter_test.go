@@ -1,4 +1,4 @@
-package translator
+package deeplx
 
 import (
 	"context"

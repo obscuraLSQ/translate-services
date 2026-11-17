@@ -1,4 +1,4 @@
-package translator
+package deeplx
 
 import (
 	"context"
@@ -29,7 +29,7 @@ func NewGoogleTranslator(apiKey string) (*GoogleTranslator, error) {
 }
 
 // NewGoogleTranslatorWithConfig 使用配置创建适配器，参数: 配置对象，返回: 适配器指针或错误
-func NewGoogleTranslatorWithConfig(config *TranslationServiceConfig) (*GoogleTranslator, error) {
+func NewGoogleTranslatorWithConfig(config *Config) (*GoogleTranslator, error) {
 	translator, err := NewTranslatorWithConfig(config)
 	if err != nil {
 		return nil, err

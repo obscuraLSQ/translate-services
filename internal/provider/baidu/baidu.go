@@ -1,4 +1,4 @@
-package translator
+package baidu
 
 import (
 	"context"
@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/obscuraLSQ/translate-services/internal/httpclient"
 	"github.com/obscuraLSQ/translate-services/internal/langutil"
 	"github.com/obscuraLSQ/translate-services/internal/translation"
 )
@@ -22,14 +23,14 @@ const (
 	// 百度翻译开放平台默认配置
 	defaultBaiduBaseURL       = "https://fanyi-api.baidu.com"
 	defaultBaiduClientTimeout = 10 * time.Second
-	maxBaiduQueryBytes        = 6000
-	maxBaiduQueryChars        = 2000
+	MaxQueryBytes             = 6000
+	MaxQueryChars             = 2000
 	baiduRequestInterval      = 100 * time.Millisecond
 )
 
 // BaiduTranslator 百度翻译开放平台服务实现。
 type BaiduTranslator struct {
-	config  BaiduConfig
+	config  Config
 	client  *http.Client
 	baseURL string
 	baiduRuntime
@@ -103,7 +104,7 @@ func (c *baiduErrorCode) UnmarshalJSON(data []byte) error {
 }
 
 // NewBaiduTranslator 创建百度翻译服务，参数: 百度配置，返回: 百度翻译器或错误
-func NewBaiduTranslator(config BaiduConfig) (*BaiduTranslator, error) {
+func NewBaiduTranslator(config Config) (*BaiduTranslator, error) {
 	if strings.TrimSpace(config.AppID) == "" || strings.TrimSpace(config.AppKey) == "" {
 		return nil, errors.New("百度翻译需要 app id 和 app key")
 	}
@@ -113,7 +114,7 @@ func NewBaiduTranslator(config BaiduConfig) (*BaiduTranslator, error) {
 	}
 	return &BaiduTranslator{
 		config:       config,
-		client:       defaultHTTPClient(defaultBaiduClientTimeout),
+		client:       httpclient.New(defaultBaiduClientTimeout),
 		baseURL:      baseURL,
 		baiduRuntime: newBaiduRuntime(),
 	}, nil
@@ -131,11 +132,11 @@ func (b *BaiduTranslator) TranslateWithModel(ctx context.Context, q, sl, tl stri
 	}
 	sl = baiduSourceLanguage(sl)
 	q = cleanBaiduText(q)
-	if utf8.RuneCountInString(q) > maxBaiduQueryChars {
-		return nil, fmt.Errorf("百度翻译文本超过 %d 字符限制", maxBaiduQueryChars)
+	if utf8.RuneCountInString(q) > MaxQueryChars {
+		return nil, fmt.Errorf("百度翻译文本超过 %d 字符限制", MaxQueryChars)
 	}
-	if len(q) > maxBaiduQueryBytes {
-		return nil, fmt.Errorf("百度翻译文本超过 %d 字节限制", maxBaiduQueryBytes)
+	if len(q) > MaxQueryBytes {
+		return nil, fmt.Errorf("百度翻译文本超过 %d 字节限制", MaxQueryBytes)
 	}
 	if strings.TrimSpace(q) == "" {
 		return nil, errors.New("翻译文本不能为空")

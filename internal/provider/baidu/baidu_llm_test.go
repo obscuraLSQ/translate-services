@@ -1,4 +1,4 @@
-package translator
+package baidu
 
 import (
 	"context"
@@ -25,7 +25,7 @@ func TestBaiduLLMTranslatorRequest(t *testing.T) {
 		_, _ = w.Write([]byte(`{"trans_result":[{"src":"hello","dst":"你好"}]}`))
 	}))
 	defer ts.Close()
-	service, err := NewBaiduLLMTranslator(BaiduLLMConfig{AppID: "app", APIKey: "key", BaseURL: ts.URL, ModelType: "llm", Reference: "glossary"})
+	service, err := NewBaiduLLMTranslator(LLMConfig{AppID: "app", APIKey: "key", BaseURL: ts.URL, ModelType: "llm", Reference: "glossary"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestBaiduLLMTranslatorMapsGoogleChineseCode(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	service, err := NewBaiduLLMTranslator(BaiduLLMConfig{AppID: "app", APIKey: "key", BaseURL: ts.URL, ModelType: "llm"})
+	service, err := NewBaiduLLMTranslator(LLMConfig{AppID: "app", APIKey: "key", BaseURL: ts.URL, ModelType: "llm"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestBaiduLLMTranslatorMapsGoogleChineseCode(t *testing.T) {
 }
 
 func TestBaiduLLMCacheKeyUsesConfiguredModel(t *testing.T) {
-	service, err := NewBaiduLLMTranslator(BaiduLLMConfig{
+	service, err := NewBaiduLLMTranslator(LLMConfig{
 		AppID: "app", APIKey: "key", BaseURL: "https://example.test", ModelType: "llm",
 	})
 	if err != nil {

@@ -1,10 +1,11 @@
-package translator
+package baidu
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	translationservice "github.com/obscuraLSQ/translate-services/internal/service"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -49,9 +50,9 @@ func TestBatchSingleNodeJoinsOnlyNonemptyTranslations(t *testing.T) {
 				originalCount = len(test.result.Sentences)
 			}
 			p := &fallbackTestProvider{fn: func() (*translation.Response, error) { return test.result, nil }}
-			response, err := TranslateBatch(context.Background(), p, test.texts, "en", "zh", "llm")
+			response, err := translationservice.TranslateBatch(context.Background(), p, test.texts, "en", "zh", "llm")
 			if test.fail {
-				if response != nil || !errors.Is(err, ErrBatchResult) {
+				if response != nil || !errors.Is(err, translation.ErrBatchResult) {
 					t.Fatalf("response=%v err=%v", response, err)
 				}
 				return
@@ -71,7 +72,7 @@ func TestBatchSingleNodeJoinsOnlyNonemptyTranslations(t *testing.T) {
 
 func TestNormalizeSingleResponseKeepsOriginalResponseUnchanged(t *testing.T) {
 	response := batchResponse("第一", "第二")
-	joined, err := NormalizeSingleResponse(response, "original")
+	joined, err := translation.NormalizeSingleResponse(response, "original")
 	if err != nil || len(joined.Sentences) != 1 || joined.Sentences[0].Orig != "original" || joined.Sentences[0].Trans != "第一\n第二" {
 		t.Fatalf("joined=%v err=%v", joined, err)
 	}
@@ -101,7 +102,7 @@ func TestBatchSingleNodeMonthlyProbe(t *testing.T) {
 				now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 				service.now = func() time.Time { return now }
 				service.exhausted, service.nextProbe = true, now
-				response, err := TranslateBatch(context.Background(), service, []string{"one"}, "en", "zh", "")
+				response, err := translationservice.TranslateBatch(context.Background(), service, []string{"one"}, "en", "zh", "")
 				if err != nil || response == nil || service.exhausted != empty || service.probing || probe.callCount() != 1 || primary.callCount() != 0 {
 					t.Fatalf("response=%v err=%v exhausted=%v probing=%v", response, err, service.exhausted, service.probing)
 				}
@@ -129,7 +130,7 @@ func TestBatchSingleNodeLLMFallbackJoinsWithoutRetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	response, err := TranslateBatch(context.Background(), chain, []string{"one"}, "en", "zh", "")
+	response, err := translationservice.TranslateBatch(context.Background(), chain, []string{"one"}, "en", "zh", "")
 	if err != nil || len(response.Sentences) != 1 || response.Sentences[0].Trans != "一\n二" {
 		t.Fatalf("response=%v err=%v", response, err)
 	}
@@ -165,9 +166,9 @@ func TestBatchFallbackValidatesEveryTier(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			response, err := TranslateBatch(context.Background(), chain, []string{"one", "two"}, "en", "zh", "override")
+			response, err := translationservice.TranslateBatch(context.Background(), chain, []string{"one", "two"}, "en", "zh", "override")
 			if test.fail {
-				if response != nil || !errors.Is(err, ErrBatchResult) {
+				if response != nil || !errors.Is(err, translation.ErrBatchResult) {
 					t.Fatalf("response=%v err=%v", response, err)
 				}
 			} else if err != nil || response.Sentences[0].Trans != test.want {
@@ -183,7 +184,7 @@ func TestBatchFallbackValidatesEveryTier(t *testing.T) {
 			}
 			// A later batch still starts at text; prior mismatches do not trip its circuit.
 			providers[0].fn = func() (*translation.Response, error) { return batchResponse("recovered1", "recovered2"), nil }
-			response, err = TranslateBatch(context.Background(), chain, []string{"one", "two"}, "en", "zh", "")
+			response, err = translationservice.TranslateBatch(context.Background(), chain, []string{"one", "two"}, "en", "zh", "")
 			if err != nil || response.Sentences[0].Trans != "recovered1" {
 				t.Fatalf("response=%v err=%v", response, err)
 			}
@@ -223,14 +224,14 @@ func TestBatchMonthlyProbeOnlyClearsAfterFirstValidResult(t *testing.T) {
 				}
 				service.now = func() time.Time { return now }
 				// Trip the real circuit, then make the cached result apparently healthy.
-				_, err = TranslateBatch(context.Background(), service, []string{"one", "two"}, "en", "zh", "")
+				_, err = translationservice.TranslateBatch(context.Background(), service, []string{"one", "two"}, "en", "zh", "")
 				if err != nil || !service.exhausted {
 					t.Fatalf("expected quota circuit: %v", err)
 				}
 				cached.fn = func() (*translation.Response, error) { return batchResponse("cached1", "cached2"), nil }
 				now = service.nextProbe
 				eligibleAt := service.nextProbe
-				response, err := TranslateBatch(context.Background(), service, []string{"one", "two"}, "en", "zh", "")
+				response, err := translationservice.TranslateBatch(context.Background(), service, []string{"one", "two"}, "en", "zh", "")
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -260,7 +261,7 @@ func TestBatchFallbackKeepsPermanentErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = TranslateBatch(context.Background(), service, []string{"one", "two"}, "en", "zh", "")
+	_, err = translationservice.TranslateBatch(context.Background(), service, []string{"one", "two"}, "en", "zh", "")
 	if !errors.Is(err, want) || next.callCount() != 0 {
 		t.Fatalf("err=%v fallback calls=%d", err, next.callCount())
 	}
@@ -289,11 +290,11 @@ func TestBaiduBatchHTTPCountFallback(t *testing.T) {
 		_, _ = w.Write([]byte(`{"from":"en","to":"zh","trans_result":[{"src":"one","dst":"一"},{"src":"two","dst":"二"}]}`))
 	}))
 	defer modelServer.Close()
-	text, err := NewBaiduTranslator(BaiduConfig{AppID: "app", AppKey: "key", BaseURL: generalServer.URL})
+	text, err := NewBaiduTranslator(Config{AppID: "app", AppKey: "key", BaseURL: generalServer.URL})
 	if err != nil {
 		t.Fatal(err)
 	}
-	modelConfig := BaiduLLMConfig{AppID: "app", APIKey: "key", BaseURL: modelServer.URL, ModelType: "nmt"}
+	modelConfig := LLMConfig{AppID: "app", APIKey: "key", BaseURL: modelServer.URL, ModelType: "nmt"}
 	nmt, err := NewBaiduLLMTranslator(modelConfig)
 	if err != nil {
 		t.Fatal(err)
@@ -311,7 +312,7 @@ func TestBaiduBatchHTTPCountFallback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	response, err := TranslateBatch(context.Background(), chain, []string{"one", "two"}, "en", "zh-CN", "ignored")
+	response, err := translationservice.TranslateBatch(context.Background(), chain, []string{"one", "two"}, "en", "zh-CN", "ignored")
 	if err != nil || response.Sentences[0].Trans != "一" || response.Sentences[1].Trans != "二" {
 		t.Fatalf("response=%v err=%v", response, err)
 	}
@@ -344,12 +345,12 @@ func TestBatchMismatchWithExhaustedNMTKeepsTextAvailable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = TranslateBatch(context.Background(), chain, []string{"one", "two"}, "en", "zh", "")
+	_, err = translationservice.TranslateBatch(context.Background(), chain, []string{"one", "two"}, "en", "zh", "")
 	if err != nil || chain.exhausted || !nmtTier.exhausted {
 		t.Fatalf("err=%v text exhausted=%v nmt exhausted=%v", err, chain.exhausted, nmtTier.exhausted)
 	}
 	text.fn = func() (*translation.Response, error) { return batchResponse("text1", "text2"), nil }
-	response, err := TranslateBatch(context.Background(), chain, []string{"one", "two"}, "en", "zh", "")
+	response, err := translationservice.TranslateBatch(context.Background(), chain, []string{"one", "two"}, "en", "zh", "")
 	if err != nil || response.Sentences[0].Trans != "text1" || nmt.callCount() != 1 || llm.callCount() != 1 {
 		t.Fatalf("response=%v err=%v nmt calls=%d llm calls=%d", response, err, nmt.callCount(), llm.callCount())
 	}
@@ -365,7 +366,7 @@ func TestBatchInvalidBaiduPayloadFallsThrough(t *testing.T) {
 				_, _ = w.Write([]byte(payload))
 			}))
 			defer upstream.Close()
-			text, err := NewBaiduTranslator(BaiduConfig{AppID: "app", AppKey: "key", BaseURL: upstream.URL})
+			text, err := NewBaiduTranslator(Config{AppID: "app", AppKey: "key", BaseURL: upstream.URL})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -374,7 +375,7 @@ func TestBatchInvalidBaiduPayloadFallsThrough(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			response, err := TranslateBatch(context.Background(), service, []string{"one", "two"}, "en", "zh", "")
+			response, err := translationservice.TranslateBatch(context.Background(), service, []string{"one", "two"}, "en", "zh", "")
 			if err != nil || response.Sentences[0].Trans != "一" || next.callCount() != 1 || service.exhausted {
 				t.Fatalf("response=%v err=%v fallback calls=%d exhausted=%v", response, err, next.callCount(), service.exhausted)
 			}

@@ -15,11 +15,10 @@ The executable loads `config.Config`, creates a structured logger and `server.Se
 | HTTP server | Echo routes, middleware, request validation, error mapping | `internal/server` | Implemented |
 | Translation contracts | Service/capability interfaces, response types, structural validation | `internal/translation` | Implemented |
 | Generic batch dispatch | Native batch or sequential single calls | `internal/service/batch.go` | Implemented |
-| Provider factory/config | Provider construction and adapter configuration | `internal/translator/factory.go`, `config.go` | Implemented |
-| DeepLX adapter | JSON HTTP translation with retries and model support | `internal/translator/translator.go`, `google_adapter.go` | Implemented |
-| Baidu adapter | Signed form requests, language mapping, throttling/limits | `internal/translator/baidu.go`, `baidu_runtime.go` | Implemented |
-| Baidu LLM adapter | API-key JSON requests with model and reference configuration, shared request merging/throttling | `internal/translator/baidu_llm.go`, `baidu_runtime.go` | Implemented |
-| Baidu fallback | Nested general -> nmt -> llm routing, independent monthly machine-tier probes | `internal/translator/baidu_fallback.go` | Implemented |
+| Provider factory | Select provider and construct adapter | `internal/translator/factory.go` | Implemented |
+| DeepLX adapter | JSON HTTP translation with retries and model support | `internal/provider/deeplx` | Implemented |
+| Baidu adapters | Signed form and API-key JSON requests, language mapping, throttling/limits | `internal/provider/baidu` | Implemented |
+| Baidu fallback | Nested general -> nmt -> llm routing, independent monthly machine-tier probes | `internal/provider/baidu/baidu_fallback.go` | Implemented |
 | Cache decorator | Redis lookup/write around provider calls | `internal/cache` | Implemented |
 | Google HTTP helpers | Document response builders and element script | `internal/server/googlecompat` | Implemented |
 
@@ -35,9 +34,9 @@ The executable loads `config.Config`, creates a structured logger and `server.Se
 
 ## Interfaces And Contracts
 
-`translation.TranslationService` requires `Translate`, `TranslateWithModel`, `GetName`, and `IsAvailable`. Optional batch, single-response normalization and cache-key-variant capabilities live alongside response types and structural validation in `internal/translation`, which imports only standard-library packages. `internal/service` depends only on these contracts; cache production code depends on contracts and generic orchestration, not provider implementations. Providers depend on contracts and orchestration. HTTP helpers depend on contracts and language utilities.
+`translation.TranslationService` requires `Translate`, `TranslateWithModel`, `GetName`, and `IsAvailable`. Optional batch, single-response normalization and cache-key-variant capabilities live alongside response types and structural validation in `internal/translation`, which imports only standard-library packages. `internal/service` depends only on these contracts; cache production code depends on contracts and generic orchestration, not provider implementations. `internal/provider/baidu` and `internal/provider/deeplx` each own their adapter implementation and settings. They depend on core contracts plus shared HTTP/language helpers; Baidu also uses generic batch orchestration. The provider factory and server composition root depend on these implementations.
 
-Temporary: `internal/translator` retains interface aliases and forwarding functions during migration. Provider configuration/factory and server-side construction remain in their existing packages; moving vendor implementations and HTTP Baidu cleaning/limits is Planned. Interface signatures, response JSON, configuration fields, routes, cache keys and fallback behavior are preserved.
+Temporary: `internal/translator` retains interface/type aliases and forwarding functions for source compatibility, and still owns the provider factory. `internal/server/batch.go` still applies Baidu cleaning and input limits because the existing aggregate HTTP handler uses those provider rules. Interface signatures, response JSON, configuration fields, routes, cache keys and fallback behavior are preserved.
 
 The HTTP compatibility contract is implemented by `POST /translate_a/single` and `POST /translate_a/t`; support routes are `GET /translate_a/element.js`, `/healthz`, and `/metrics`.
 

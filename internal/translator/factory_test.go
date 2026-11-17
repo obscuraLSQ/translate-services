@@ -2,6 +2,8 @@ package translator
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 )
 
@@ -117,26 +119,24 @@ func TestCreateServiceSimple(t *testing.T) {
 func TestCreateDeepLXServiceWithCustomConfig(t *testing.T) {
 	factory := NewFactory()
 
-	config := &TranslationServiceConfig{
-		APIKey:  "sk-test-key",
-		BaseURL: "https://custom.example.com/api",
-	}
-
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/custom/sk-test-key" {
+			t.Errorf("unexpected path: %s", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":"translated","source_lang":"EN"}`))
+	}))
+	defer upstream.Close()
+	config := &TranslationServiceConfig{APIKey: "sk-test-key", BaseURL: upstream.URL + "/custom/"}
 	service, err := factory.CreateService(ServiceTypeDeepLX, config)
 	if err != nil {
-		t.Fatalf("CreateService() error = %v", err)
+		t.Fatal(err)
+	}
+	response, err := service.Translate(context.Background(), "hello", "en", "zh", []string{"t"})
+	if err != nil || response == nil || len(response.Sentences) != 1 || response.Sentences[0].Trans != "translated" {
+		t.Fatalf("response=%v err=%v", response, err)
 	}
 
-	// 验证自定义 URL 已应用
-	googleService, ok := service.(*GoogleTranslator)
-	if !ok {
-		t.Fatal("服务类型不是 *GoogleTranslator")
-	}
-
-	if googleService.translator.baseURL != "https://custom.example.com/api" {
-		t.Errorf("baseURL = %v, want https://custom.example.com/api",
-			googleService.translator.baseURL)
-	}
 }
 
 // TestGetSupportedServices 测试获取支持的服务列表

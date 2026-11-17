@@ -16,6 +16,7 @@ import (
 
 	"github.com/obscuraLSQ/translate-services/internal/cache"
 	"github.com/obscuraLSQ/translate-services/internal/config"
+	"github.com/obscuraLSQ/translate-services/internal/provider/baidu"
 	"github.com/obscuraLSQ/translate-services/internal/server/googlecompat"
 	"github.com/obscuraLSQ/translate-services/internal/translation"
 	"github.com/obscuraLSQ/translate-services/internal/translator"
@@ -137,12 +138,12 @@ type baiduFallbackServices struct {
 	llm translation.TranslationService
 }
 
-func newBaiduFallbackChain(primary translation.TranslationService, tiers *baiduFallbackServices, withCache func(translation.TranslationService) translation.TranslationService) (*translator.BaiduFallbackService, error) {
-	nmt, err := translator.NewBaiduNMTFallbackService(withCache(tiers.nmt), tiers.nmt, withCache(tiers.llm))
+func newBaiduFallbackChain(primary translation.TranslationService, tiers *baiduFallbackServices, withCache func(translation.TranslationService) translation.TranslationService) (*baidu.BaiduFallbackService, error) {
+	nmt, err := baidu.NewBaiduNMTFallbackService(withCache(tiers.nmt), tiers.nmt, withCache(tiers.llm))
 	if err != nil {
 		return nil, err
 	}
-	return translator.NewBaiduFallbackService(withCache(primary), primary, nmt)
+	return baidu.NewBaiduFallbackService(withCache(primary), primary, nmt)
 }
 
 func selectBaiduFallback(cfg *config.Config, deps *Dependencies) (*baiduFallbackServices, error) {
@@ -150,19 +151,19 @@ func selectBaiduFallback(cfg *config.Config, deps *Dependencies) (*baiduFallback
 		if !strings.EqualFold(cfg.Translation.ServiceType, string(translator.ServiceTypeBaidu)) {
 			return nil, errors.New("百度降级仅支持 service_type=baidu")
 		}
-		modelConfig := translator.BaiduLLMConfig{
+		modelConfig := baidu.LLMConfig{
 			AppID:     cfg.Translation.BaiduLLM.AppID,
 			APIKey:    cfg.Translation.BaiduLLM.APIKey,
 			BaseURL:   cfg.Translation.BaiduLLM.BaseURL,
 			ModelType: "nmt",
 			Reference: cfg.Translation.BaiduLLM.Reference,
 		}
-		nmt, err := translator.NewBaiduLLMTranslator(modelConfig)
+		nmt, err := baidu.NewBaiduLLMTranslator(modelConfig)
 		if err != nil {
 			return nil, err
 		}
 		modelConfig.ModelType = "llm"
-		llm, err := translator.NewBaiduLLMTranslator(modelConfig)
+		llm, err := baidu.NewBaiduLLMTranslator(modelConfig)
 		if err != nil {
 			return nil, err
 		}
@@ -188,11 +189,11 @@ func selectTranslationService(cfg *config.Config, deps *Dependencies) (translati
 			APIKey:  cfg.Translation.APIKey,
 			BaseURL: cfg.Translation.BaseURL,
 			Timeout: cfg.Translation.Timeout,
-			Baidu: translator.BaiduConfig{
+			Baidu: baidu.Config{
 				AppID: cfg.Translation.Baidu.AppID, AppKey: cfg.Translation.Baidu.AppKey,
 				NeedIntervene: cfg.Translation.Baidu.NeedIntervene,
 			},
-			BaiduLLM: translator.BaiduLLMConfig{
+			BaiduLLM: baidu.LLMConfig{
 				AppID:     cfg.Translation.BaiduLLM.AppID,
 				APIKey:    cfg.Translation.BaiduLLM.APIKey,
 				BaseURL:   cfg.Translation.BaiduLLM.BaseURL,

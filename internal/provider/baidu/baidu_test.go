@@ -1,4 +1,4 @@
-package translator
+package baidu
 
 import (
 	"context"
@@ -37,7 +37,7 @@ func TestBaiduTranslator(t *testing.T) {
 	}))
 	defer server.Close()
 
-	service, err := NewBaiduTranslator(BaiduConfig{AppID: "app", AppKey: "key", NeedIntervene: true, BaseURL: server.URL})
+	service, err := NewBaiduTranslator(Config{AppID: "app", AppKey: "key", NeedIntervene: true, BaseURL: server.URL})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func TestBaiduTranslatorCleansQueryBeforeUpstreamRequest(t *testing.T) {
 	}))
 	defer server.Close()
 
-	service, err := NewBaiduTranslator(BaiduConfig{AppID: "app", AppKey: "key", BaseURL: server.URL})
+	service, err := NewBaiduTranslator(Config{AppID: "app", AppKey: "key", BaseURL: server.URL})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestBaiduTranslatorCleansQueryBeforeUpstreamRequest(t *testing.T) {
 }
 
 func TestBaiduCacheKeyVariantsNormalizeCleanedAliases(t *testing.T) {
-	service, err := NewBaiduTranslator(BaiduConfig{AppID: "app", AppKey: "key"})
+	service, err := NewBaiduTranslator(Config{AppID: "app", AppKey: "key"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestBaiduTranslatorWaiterRechecksDetectedSourceLanguage(t *testing.T) {
 		_, _ = w.Write([]byte(`{"from":"en","to":"zh","trans_result":[{"src":"hello","dst":"你好"}]}`))
 	}))
 	defer server.Close()
-	service, err := NewBaiduTranslator(BaiduConfig{AppID: "app", AppKey: "key", BaseURL: server.URL})
+	service, err := NewBaiduTranslator(Config{AppID: "app", AppKey: "key", BaseURL: server.URL})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,14 +136,14 @@ func TestBaiduTranslatorWaiterRechecksDetectedSourceLanguage(t *testing.T) {
 }
 
 func TestBaiduTranslatorRejectsOversizedText(t *testing.T) {
-	service, err := NewBaiduTranslator(BaiduConfig{AppID: "app", AppKey: "key"})
+	service, err := NewBaiduTranslator(Config{AppID: "app", AppKey: "key"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, query := range []string{
-		strings.Repeat("a", maxBaiduQueryChars+1),
-		strings.Repeat("中", maxBaiduQueryChars+1),
-		strings.Repeat("😀", maxBaiduQueryBytes/4+1),
+		strings.Repeat("a", MaxQueryChars+1),
+		strings.Repeat("中", MaxQueryChars+1),
+		strings.Repeat("😀", MaxQueryBytes/4+1),
 	} {
 		if _, err := service.Translate(context.Background(), query, "en", "zh", nil); err == nil {
 			t.Fatal("expected oversized text error")
@@ -156,7 +156,7 @@ type baiduTestTransport func(*http.Request) (*http.Response, error)
 func (f baiduTestTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestBaiduTranslatorRateLimit(t *testing.T) {
-	service, err := NewBaiduTranslator(BaiduConfig{AppID: "app", AppKey: "key"})
+	service, err := NewBaiduTranslator(Config{AppID: "app", AppKey: "key"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +190,7 @@ func TestBaiduTranslatorRateLimit(t *testing.T) {
 func TestBaiduTranslatorCanceledWaitDoesNotSend(t *testing.T) {
 	for _, busy := range []bool{false, true} {
 		t.Run(fmt.Sprint(busy), func(t *testing.T) {
-			service, err := NewBaiduTranslator(BaiduConfig{AppID: "app", AppKey: "key"})
+			service, err := NewBaiduTranslator(Config{AppID: "app", AppKey: "key"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -216,7 +216,7 @@ func TestBaiduTranslatorCanceledWaitDoesNotSend(t *testing.T) {
 }
 
 func TestBaiduTranslatorAccepts2000UnicodeCharacters(t *testing.T) {
-	query := strings.Repeat("中", maxBaiduQueryChars)
+	query := strings.Repeat("中", MaxQueryChars)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := r.ParseForm(); err != nil {
 			t.Error(err)
@@ -227,7 +227,7 @@ func TestBaiduTranslatorAccepts2000UnicodeCharacters(t *testing.T) {
 		_, _ = w.Write([]byte(`{"from":"zh","to":"en","trans_result":[{"src":"中","dst":"Chinese"}]}`))
 	}))
 	defer server.Close()
-	service, err := NewBaiduTranslator(BaiduConfig{AppID: "app", AppKey: "key", BaseURL: server.URL})
+	service, err := NewBaiduTranslator(Config{AppID: "app", AppKey: "key", BaseURL: server.URL})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,7 +247,7 @@ func TestBaiduTranslatorPreservesBatchResultOrder(t *testing.T) {
 		_, _ = w.Write([]byte(`{"from":"en","to":"zh","trans_result":[{"src":"first","dst":"第一"},{"src":"second","dst":"第二"}]}`))
 	}))
 	defer server.Close()
-	service, err := NewBaiduTranslator(BaiduConfig{AppID: "app", AppKey: "key", BaseURL: server.URL})
+	service, err := NewBaiduTranslator(Config{AppID: "app", AppKey: "key", BaseURL: server.URL})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,7 +267,7 @@ func TestBaiduTranslatorParsesStringErrorCode(t *testing.T) {
 	}))
 	defer server.Close()
 
-	service, err := NewBaiduTranslator(BaiduConfig{AppID: "app", AppKey: "key", BaseURL: server.URL})
+	service, err := NewBaiduTranslator(Config{AppID: "app", AppKey: "key", BaseURL: server.URL})
 	if err != nil {
 		t.Fatal(err)
 	}

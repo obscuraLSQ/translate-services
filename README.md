@@ -169,13 +169,15 @@ Redis 翻译缓存默认有效期为 3 天（`cache.ttl: "72h"`），缓存键�
 ├── internal/server/googlecompat # 谷歌兼容响应构造器和元素脚本
 ├── internal/translation   # 底层翻译契约、响应类型与结构校验（仅依赖标准库）
 ├── internal/service       # 通用批量编排：原生批量或逐条调用
-└── internal/translator    # 工厂、供应商实现及迁移期兼容入口
+├── internal/provider/baidu # 百度文本、NMT/LLM 与额度降级
+├── internal/provider/deeplx # DeepLX HTTP 适配器
+└── internal/translator    # 服务工厂及迁移期兼容入口
 ```
 
 ## 开发与测试
 
 - 运行单元测试：`go test ./...`
-- 自定义翻译提供商实现 `internal/translation.TranslationService`，可选实现 `BatchTranslationService`；当前在 `internal/translator` 的工厂中增加构造分支。
+- 自定义翻译提供商实现 `internal/translation.TranslationService`，可选实现 `BatchTranslationService`；在 `internal/translator` 工厂中增加构造分支。
 - 提交前请确保 `go fmt ./...`、`go vet ./...` 能顺利通过，以维持代码质量。
 
 ## 部署建议

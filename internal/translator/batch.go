@@ -2,8 +2,8 @@ package translator
 
 import (
 	"context"
-	"strings"
 
+	"github.com/obscuraLSQ/translate-services/internal/provider/baidu"
 	translationservice "github.com/obscuraLSQ/translate-services/internal/service"
 	"github.com/obscuraLSQ/translate-services/internal/translation"
 )
@@ -26,5 +26,5 @@ func TranslateBatch(ctx context.Context, service TranslationService, texts []str
 
 // NormalizeBatchText 将一个节点规范化为一行，沿用百度的纯文本清洗规则。
 func NormalizeBatchText(text string) string {
-	return strings.Join(strings.Fields(cleanBaiduText(text)), " ")
+	return baidu.NormalizeBatchText(text)
 }

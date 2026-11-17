@@ -7,9 +7,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	translationservice "github.com/obscuraLSQ/translate-services/internal/service"
-	"github.com/obscuraLSQ/translate-services/internal/translator"
 	"github.com/labstack/echo/v4"
+	"github.com/obscuraLSQ/translate-services/internal/provider/baidu"
+	translationservice "github.com/obscuraLSQ/translate-services/internal/service"
 )
 
 // 使用 KISS Translator 自定义接口的默认聚合协议，数组下标就是批内 ID。
@@ -46,14 +46,14 @@ func (s *Server) translateBatchHandler(c echo.Context) error {
 	positions := make([]int, 0, len(request.Texts))
 	for i, text := range request.Texts {
 		results[i] = batchTranslation{Text: text, Src: request.From}
-		normalized := translator.NormalizeBatchText(text)
+		normalized := baidu.NormalizeBatchText(text)
 		if normalized != "" {
 			positions = append(positions, i)
 			texts = append(texts, normalized)
 		}
 	}
 	q := strings.Join(texts, "\n")
-	if utf8.RuneCountInString(q) > 2000 || len(q) > 6000 {
+	if utf8.RuneCountInString(q) > baidu.MaxQueryChars || len(q) > baidu.MaxQueryBytes {
 		return BadRequest(c, ErrCodeInvalidRequest, "batch exceeds 2000 characters or 6000 bytes; reduce plugin batch size")
 	}
 	if len(texts) == 0 {

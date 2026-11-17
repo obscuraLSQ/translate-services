@@ -1,4 +1,4 @@
-package translator
+package baidu
 
 import (
 	"context"
@@ -151,15 +151,15 @@ func TestBaiduAdaptersReturnTypedQuotaError(t *testing.T) {
 				_, _ = w.Write([]byte("{\"error_code\":\"54004\",\"error_msg\":\"quota\"}"))
 			}))
 			defer server.Close()
-			general, err := NewBaiduTranslator(BaiduConfig{AppID: "app", AppKey: "key", BaseURL: server.URL})
+			general, err := NewBaiduTranslator(Config{AppID: "app", AppKey: "key", BaseURL: server.URL})
 			if err != nil {
 				t.Fatal(err)
 			}
-			llm, err := NewBaiduLLMTranslator(BaiduLLMConfig{AppID: "app", APIKey: "key", BaseURL: server.URL})
+			llm, err := NewBaiduLLMTranslator(LLMConfig{AppID: "app", APIKey: "key", BaseURL: server.URL})
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, provider := range []TranslationService{general, llm} {
+			for _, provider := range []translation.TranslationService{general, llm} {
 				_, err := provider.Translate(context.Background(), "hello", "en", "zh", []string{"t"})
 				if !IsBaiduQuotaExhausted(err) {
 					t.Fatalf("%s error = %v, want typed quota error", provider.GetName(), err)
@@ -406,7 +406,7 @@ func TestBaiduHTTPStatusFallbackClassification(t *testing.T) {
 				_, _ = w.Write([]byte("upstream unavailable"))
 			}))
 			defer server.Close()
-			primary, err := NewBaiduTranslator(BaiduConfig{AppID: "app", AppKey: "key", BaseURL: server.URL})
+			primary, err := NewBaiduTranslator(Config{AppID: "app", AppKey: "key", BaseURL: server.URL})
 			if err != nil {
 				t.Fatal(err)
 			}

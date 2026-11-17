@@ -1,8 +1,9 @@
-package translator
+package baidu
 
 import (
 	"context"
 	"encoding/json"
+	"github.com/obscuraLSQ/translate-services/internal/translation"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -41,12 +42,12 @@ func TestBaiduSourceLanguageFallbackRequests(t *testing.T) {
 					_, _ = w.Write([]byte(`{"from":"en","to":"zh","trans_result":[{"src":"title","dst":"关于亡灵节的五个常见误解"}]}`))
 				}))
 				defer upstream.Close()
-				var service TranslationService
+				var service translation.TranslationService
 				var err error
 				if provider == "text" {
-					service, err = NewBaiduTranslator(BaiduConfig{AppID: "app", AppKey: "key", BaseURL: upstream.URL})
+					service, err = NewBaiduTranslator(Config{AppID: "app", AppKey: "key", BaseURL: upstream.URL})
 				} else {
-					service, err = NewBaiduLLMTranslator(BaiduLLMConfig{AppID: "app", APIKey: "key", BaseURL: upstream.URL, ModelType: provider})
+					service, err = NewBaiduLLMTranslator(LLMConfig{AppID: "app", APIKey: "key", BaseURL: upstream.URL, ModelType: provider})
 				}
 				if err != nil {
 					t.Fatal(err)
@@ -55,7 +56,7 @@ func TestBaiduSourceLanguageFallbackRequests(t *testing.T) {
 				if err != nil || response == nil || response.Src != "en" || calls != 1 {
 					t.Fatalf("response=%v err=%v calls=%d", response, err, calls)
 				}
-				variants := service.(CacheKeyVariantProvider).CacheKeyVariants("hello", source.input, "zh-CN", "")
+				variants := service.(translation.CacheKeyVariantProvider).CacheKeyVariants("hello", source.input, "zh-CN", "")
 				if variants[0].SourceLang != source.want {
 					t.Fatalf("cache source=%q want=%q", variants[0].SourceLang, source.want)
 				}

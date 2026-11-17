@@ -1,26 +1,11 @@
-package translator
+package deeplx
 
 import (
 	"bytes"
 	"context"
 	"io"
 	"net/http"
-	"time"
 )
-
-// defaultHTTPClient 创建带连接池优化的默认 HTTP 客户端，参数: 超时时间，返回: HTTP 客户端。
-func defaultHTTPClient(timeout time.Duration) *http.Client {
-	return &http.Client{
-		Timeout: timeout,
-		Transport: &http.Transport{
-			MaxIdleConns:        100,
-			MaxIdleConnsPerHost: 10,
-			IdleConnTimeout:     90 * time.Second,
-			DisableCompression:  false,
-			ForceAttemptHTTP2:   true,
-		},
-	}
-}
 
 // doHTTP 发送 HTTP 请求并读取响应体，参数: 上下文、客户端、方法、地址、请求体，返回: 状态码、响应体或错误。
 func doHTTP(ctx context.Context, client *http.Client, method, endpoint string, body []byte) (int, []byte, error) {

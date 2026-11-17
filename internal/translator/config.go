@@ -1,27 +1,17 @@
 package translator
 
-// TranslationServiceConfig 翻译服务配置 (统一的配置接口喵)
+import "github.com/obscuraLSQ/translate-services/internal/provider/baidu"
+
+// TranslationServiceConfig is the factory input; providers own their adapter configuration.
+// Existing fields remain unchanged during migration.
 type TranslationServiceConfig struct {
-	APIKey   string // API 密钥
-	BaseURL  string // 基础 URL（可选）
-	Timeout  int    // 超时时间（秒）
-	Baidu    BaiduConfig
-	BaiduLLM BaiduLLMConfig
+	APIKey   string
+	BaseURL  string
+	Timeout  int
+	Baidu    baidu.Config
+	BaiduLLM baidu.LLMConfig
 }
 
-// BaiduConfig 包含百度翻译开放平台的配置。
-type BaiduConfig struct {
-	AppID         string
-	AppKey        string
-	NeedIntervene bool
-	BaseURL       string
-}
-
-// BaiduLLMConfig 是百度大模型翻译接口的独立配置，使用 API Key 鉴权。
-type BaiduLLMConfig struct {
-	AppID     string
-	APIKey    string
-	BaseURL   string
-	ModelType string
-	Reference string
-}
+// Temporary compatibility aliases. New provider callers use their own package.
+type BaiduConfig = baidu.Config
+type BaiduLLMConfig = baidu.LLMConfig
