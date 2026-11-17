@@ -1,19 +1,18 @@
-package googlecompat
+package translation
 
 import (
 	"fmt"
 	"strings"
 
-	"github.com/XgzK/translate-services/internal/langutil"
-	"github.com/XgzK/translate-services/internal/translation"
+	"github.com/obscuraLSQ/translate-services/internal/langutil"
 )
 
 // BuildResponse 构造响应，参数: 文本q、源语言sl、目标语言tl、数据段dt，返回: 模拟的翻译响应
-func BuildResponse(q, sl, tl string, dt []string) translation.Response {
+func BuildResponse(q, sl, tl string, dt []string) Response {
 	detected := langutil.DetectLanguage(q, sl)
-	resp := translation.Response{
+	resp := Response{
 		Src: detected,
-		LDResult: &translation.LanguageDetectionResult{
+		LDResult: &LanguageDetectionResult{
 			Srclangs:            []string{detected},
 			SrclangsConfidences: []float64{0.99},
 		},
@@ -24,7 +23,7 @@ func BuildResponse(q, sl, tl string, dt []string) translation.Response {
 		if !strings.EqualFold(detected, tl) && strings.TrimSpace(tl) != "" {
 			transText = fmt.Sprintf("%s (%s)", q, tl)
 		}
-		resp.Sentences = append(resp.Sentences, translation.Sentence{
+		resp.Sentences = append(resp.Sentences, Sentence{
 			Orig:    q,
 			Trans:   transText,
 			Backend: 1,
@@ -32,17 +31,17 @@ func BuildResponse(q, sl, tl string, dt []string) translation.Response {
 	}
 
 	if langutil.Includes(dt, "rm") {
-		resp.Sentences = append(resp.Sentences, translation.Sentence{
+		resp.Sentences = append(resp.Sentences, Sentence{
 			SrcTranslit: q,
 			Translit:    strings.ToUpper(q),
 		})
 	}
 
 	if langutil.Includes(dt, "bd") {
-		resp.Dict = []translation.Dictionary{
+		resp.Dict = []Dictionary{
 			{
 				Pos: "noun",
-				Entry: []translation.DictEntry{
+				Entry: []DictEntry{
 					{
 						Word:               fmt.Sprintf("%s-%s", q, tl),
 						ReverseTranslation: []string{q, "sample"},
@@ -51,11 +50,11 @@ func BuildResponse(q, sl, tl string, dt []string) translation.Response {
 				},
 			},
 		}
-		resp.AlternativeTranslations = []translation.AlternativeTranslation{
+		resp.AlternativeTranslations = []AlternativeTranslation{
 			{
 				SrcPhrase:     q,
 				RawSrcSegment: q,
-				Alternative: []translation.Alternative{
+				Alternative: []Alternative{
 					{
 						WordPostproc:      fmt.Sprintf("%s alt", q),
 						Score:             0.88,
@@ -68,18 +67,18 @@ func BuildResponse(q, sl, tl string, dt []string) translation.Response {
 	}
 
 	if langutil.Includes(dt, "qca") {
-		resp.Spell = &translation.SpellCheck{
+		resp.Spell = &SpellCheck{
 			SpellRes: strings.TrimSpace(q),
 		}
 	}
 
 	if langutil.Includes(dt, "ex") {
-		resp.Examples = &translation.Examples{
-			Examples: []translation.Example{
+		resp.Examples = &Examples{
+			Examples: []Example{
 				{
 					Text:       fmt.Sprintf("<b>%s</b> example usage.", q),
 					SourceType: 1,
-					LabelInfo: &translation.LabelInfo{
+					LabelInfo: &LabelInfo{
 						Subject: []string{"general"},
 					},
 				},

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/XgzK/translate-services/internal/langutil"
+	"github.com/obscuraLSQ/translate-services/internal/langutil"
 )
 
 // BuildDocumentResponse 构造文档翻译响应，参数: HTML内容与检测语言，返回: 嵌套数组结构

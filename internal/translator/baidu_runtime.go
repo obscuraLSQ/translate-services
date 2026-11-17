@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/XgzK/translate-services/internal/translation"
+	"github.com/obscuraLSQ/translate-services/internal/translation"
 )
 
 type baiduHTTPStatusError struct {

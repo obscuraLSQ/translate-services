@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/XgzK/translate-services/internal/translation"
+	"github.com/obscuraLSQ/translate-services/internal/translation"
 )
 
 type fixedModelTestProvider struct {

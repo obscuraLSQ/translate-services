@@ -7,15 +7,14 @@ import (
 	"sync"
 	"time"
 
-	translationservice "github.com/XgzK/translate-services/internal/service"
-	"github.com/XgzK/translate-services/internal/translation"
+	"github.com/obscuraLSQ/translate-services/internal/translation"
 )
 
 // BaiduFallbackService 对当前层的额度错误按月熔断，并调用下一层兜底。
 type BaiduFallbackService struct {
-	primary       translation.TranslationService
-	primaryProbe  translation.TranslationService // 探测必须绕过缓存
-	fallback      translation.TranslationService
+	primary       TranslationService
+	primaryProbe  TranslationService // 探测必须绕过缓存
+	fallback      TranslationService
 	primaryModel  string // 非空时固定当前层模型
 	fallbackModel string // 非空时固定下一层模型
 	now           func() time.Time
@@ -28,7 +27,7 @@ type BaiduFallbackService struct {
 
 // NewBaiduFallbackService 创建按月探测的百度降级服务，可嵌套构成多级降级。
 // primaryProbe 必须绕过缓存，确保月度探测确实到达上游接口。
-func NewBaiduFallbackService(primary, primaryProbe, fallback translation.TranslationService) (*BaiduFallbackService, error) {
+func NewBaiduFallbackService(primary, primaryProbe, fallback TranslationService) (*BaiduFallbackService, error) {
 	if primary == nil || primaryProbe == nil || fallback == nil {
 		return nil, errors.New("百度降级服务需要当前层、探测和下一层翻译实例")
 	}
@@ -41,7 +40,7 @@ func NewBaiduFallbackService(primary, primaryProbe, fallback translation.Transla
 }
 
 // NewBaiduNMTFallbackService 固定使用 nmt 优先、llm 兜底，忽略请求的模型覆盖。
-func NewBaiduNMTFallbackService(nmt, nmtProbe, llm translation.TranslationService) (*BaiduFallbackService, error) {
+func NewBaiduNMTFallbackService(nmt, nmtProbe, llm TranslationService) (*BaiduFallbackService, error) {
 	service, err := NewBaiduFallbackService(nmt, nmtProbe, llm)
 	if err != nil {
 		return nil, err
@@ -56,23 +55,23 @@ func (b *BaiduFallbackService) Translate(ctx context.Context, q, sl, tl string, 
 }
 
 func (b *BaiduFallbackService) TranslateWithModel(ctx context.Context, q, sl, tl string, dt []string, model string) (response *translation.Response, err error) {
-	return b.translate(ctx, model, func(service translation.TranslationService, selectedModel string) (*translation.Response, error) {
+	return b.translate(ctx, model, func(service TranslationService, selectedModel string) (*translation.Response, error) {
 		return service.TranslateWithModel(ctx, q, sl, tl, dt, selectedModel)
 	})
 }
 
 func (b *BaiduFallbackService) TranslateBatch(ctx context.Context, texts []string, sl, tl, model string) (*translation.Response, error) {
-	return b.translate(ctx, model, func(service translation.TranslationService, selectedModel string) (*translation.Response, error) {
-		return translationservice.TranslateBatch(ctx, service, texts, sl, tl, selectedModel)
+	return b.translate(ctx, model, func(service TranslationService, selectedModel string) (*translation.Response, error) {
+		return TranslateBatch(ctx, service, texts, sl, tl, selectedModel)
 	})
 }
 
 func (*BaiduFallbackService) NormalizeSingleResponse(response *translation.Response, original string) (*translation.Response, error) {
-	return translation.NormalizeSingleResponse(response, original)
+	return NormalizeSingleResponse(response, original)
 }
 
 // call 在更新探测状态之前完成当前请求的结果校验。
-func (b *BaiduFallbackService) translate(ctx context.Context, model string, call func(translation.TranslationService, string) (*translation.Response, error)) (response *translation.Response, err error) {
+func (b *BaiduFallbackService) translate(ctx context.Context, model string, call func(TranslationService, string) (*translation.Response, error)) (response *translation.Response, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			response = nil
@@ -123,7 +122,7 @@ func (b *BaiduFallbackService) translate(ctx context.Context, model string, call
 	if err == nil {
 		return response, nil
 	}
-	if !IsBaiduQuotaExhausted(err) && !isBaiduTransientError(err) && !errors.Is(err, translation.ErrBatchResult) {
+	if !IsBaiduQuotaExhausted(err) && !isBaiduTransientError(err) && !errors.Is(err, ErrBatchResult) {
 		return nil, err
 	}
 
@@ -162,7 +161,7 @@ func (b *BaiduFallbackService) recordPrimaryResult(err error, probe bool) {
 		b.exhausted = true
 		b.nextProbe = nextBaiduQuotaMonth(b.now())
 	}
-	if probe && (isBaiduTransientError(err) || errors.Is(err, translation.ErrBatchResult)) {
+	if probe && (isBaiduTransientError(err) || errors.Is(err, ErrBatchResult)) {
 		b.probing = false
 		return
 	}

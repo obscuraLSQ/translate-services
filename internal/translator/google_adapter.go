@@ -4,8 +4,8 @@ import (
 	"context"
 	"strings"
 
-	"github.com/XgzK/translate-services/internal/langutil"
-	"github.com/XgzK/translate-services/internal/translation"
+	"github.com/obscuraLSQ/translate-services/internal/langutil"
+	"github.com/obscuraLSQ/translate-services/internal/translation"
 )
 
 // GoogleTranslator 谷歌翻译接口适配器 (适配器模式，让 DeepLX 兼容谷歌格式喵～)

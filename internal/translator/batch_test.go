@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/XgzK/translate-services/internal/translation"
+	"github.com/obscuraLSQ/translate-services/internal/translation"
 )
 
 func batchResponse(texts ...string) *translation.Response {

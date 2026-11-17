@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/XgzK/translate-services/internal/translation"
+	"github.com/obscuraLSQ/translate-services/internal/translation"
 )
 
 // BaiduLLMTranslator 调用百度大模型文本翻译接口。该适配器与 BaiduTranslator 完全独立。

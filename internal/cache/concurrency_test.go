@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/XgzK/translate-services/internal/translation"
-	"github.com/XgzK/translate-services/internal/translator"
+	"github.com/obscuraLSQ/translate-services/internal/translation"
+	"github.com/obscuraLSQ/translate-services/internal/translator"
 )
 
 // Controlled cache seam: delaying SET models the asynchronous write window.

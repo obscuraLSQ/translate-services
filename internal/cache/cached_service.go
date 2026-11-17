@@ -7,7 +7,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/XgzK/translate-services/internal/translation"
+	"github.com/obscuraLSQ/translate-services/internal/translation"
+	"github.com/obscuraLSQ/translate-services/internal/translator"
 	"github.com/rs/zerolog"
 )
 
@@ -26,13 +27,13 @@ type CachedServiceConfig struct {
 
 // CachedTranslationService 包装 TranslationService 添加缓存功能
 type CachedTranslationService struct {
-	service      translation.TranslationService // 被包装的翻译服务
-	cache        Cache                          // 缓存实现
-	keyGenerator *KeyGenerator                  // 缓存键生成器
-	ttl          time.Duration                  // 缓存过期时间
-	enabled      bool                           // 是否启用缓存
-	writeTimeout time.Duration                  // 缓存写入超时时间
-	logger       *zerolog.Logger                // 日志器 (修复: 注入 Logger，保持一致性喵～)
+	service      translator.TranslationService // 被包装的翻译服务
+	cache        Cache                         // 缓存实现
+	keyGenerator *KeyGenerator                 // 缓存键生成器
+	ttl          time.Duration                 // 缓存过期时间
+	enabled      bool                          // 是否启用缓存
+	writeTimeout time.Duration                 // 缓存写入超时时间
+	logger       *zerolog.Logger               // 日志器 (修复: 注入 Logger，保持一致性喵～)
 	flightMu     sync.Mutex
 	flights      map[string]*cacheFlight
 }
@@ -56,7 +57,7 @@ func WithWriteTimeout(timeout time.Duration) CachedServiceOption {
 
 // NewCachedTranslationService 创建缓存翻译服务
 func NewCachedTranslationService(
-	service translation.TranslationService,
+	service translator.TranslationService,
 	cache Cache,
 	cfg CachedServiceConfig,
 	opts ...CachedServiceOption,
@@ -134,7 +135,7 @@ func (c *CachedTranslationService) translateSingleCached(ctx context.Context, q,
 		if cached, err := c.getFromCache(ctx, key); err == nil && cached != nil {
 			c.logDebug().Str("key", key).Str("service", serviceName).Msg("cache hit")
 			resp := c.buildResponseFromCache(cached)
-			if normalizer, ok := c.service.(translation.SingleResponseNormalizer); ok {
+			if normalizer, ok := c.service.(translator.SingleResponseNormalizer); ok {
 				resp, err = normalizer.NormalizeSingleResponse(resp, q)
 				if err != nil {
 					return nil, nil, err
@@ -161,7 +162,7 @@ func (c *CachedTranslationService) translateSingleCached(ctx context.Context, q,
 	if err != nil {
 		return nil, nil, err
 	}
-	if normalizer, ok := c.service.(translation.SingleResponseNormalizer); ok {
+	if normalizer, ok := c.service.(translator.SingleResponseNormalizer); ok {
 		resp, err = normalizer.NormalizeSingleResponse(resp, q)
 		if err != nil {
 			return nil, nil, err
@@ -173,22 +174,22 @@ func (c *CachedTranslationService) translateSingleCached(ctx context.Context, q,
 	}, nil
 }
 
-func (c *CachedTranslationService) cacheKeyVariants(q, sl, tl, model string, resp *translation.Response) []translation.CacheKeyVariant {
-	if provider, ok := c.service.(translation.CacheKeyVariantProvider); ok {
+func (c *CachedTranslationService) cacheKeyVariants(q, sl, tl, model string, resp *translation.Response) []translator.CacheKeyVariant {
+	if provider, ok := c.service.(translator.CacheKeyVariantProvider); ok {
 		variants := provider.CacheKeyVariants(q, sl, tl, model)
 		if resp != nil && resp.Src != "" {
 			for _, variant := range variants {
-				variants = append(variants, translation.CacheKeyVariant{Text: variant.Text, SourceLang: resp.Src, TargetLang: variant.TargetLang, Model: variant.Model})
+				variants = append(variants, translator.CacheKeyVariant{Text: variant.Text, SourceLang: resp.Src, TargetLang: variant.TargetLang, Model: variant.Model})
 				break
 			}
 		}
 		return c.uniqueCacheKeyVariants(variants)
 	}
-	return []translation.CacheKeyVariant{{Text: q, SourceLang: sl, TargetLang: tl, Model: model}}
+	return []translator.CacheKeyVariant{{Text: q, SourceLang: sl, TargetLang: tl, Model: model}}
 }
 
-func (c *CachedTranslationService) uniqueCacheKeyVariants(variants []translation.CacheKeyVariant) []translation.CacheKeyVariant {
-	unique := make([]translation.CacheKeyVariant, 0, len(variants))
+func (c *CachedTranslationService) uniqueCacheKeyVariants(variants []translator.CacheKeyVariant) []translator.CacheKeyVariant {
+	unique := make([]translator.CacheKeyVariant, 0, len(variants))
 	seen := make(map[string]struct{}, len(variants))
 	for _, variant := range variants {
 		key := c.keyGenerator.Generate("variant", variant.Text, variant.SourceLang, variant.TargetLang, variant.Model)
@@ -208,7 +209,7 @@ func (c *CachedTranslationService) GetName() string {
 
 // NormalizeSingleResponse 保持缓存包装器与底层 provider 的单条归一化能力一致。
 func (c *CachedTranslationService) NormalizeSingleResponse(response *translation.Response, original string) (*translation.Response, error) {
-	if normalizer, ok := c.service.(translation.SingleResponseNormalizer); ok {
+	if normalizer, ok := c.service.(translator.SingleResponseNormalizer); ok {
 		return normalizer.NormalizeSingleResponse(response, original)
 	}
 	return response, nil
@@ -270,7 +271,7 @@ func (c *CachedTranslationService) saveToCacheWithTimeout(
 	}
 }
 
-func cacheVariantName(variant translation.CacheKeyVariant, requestedSource string, response *translation.Response) string {
+func cacheVariantName(variant translator.CacheKeyVariant, requestedSource string, response *translation.Response) string {
 	source := strings.ToLower(strings.TrimSpace(variant.SourceLang))
 	requested := strings.ToLower(strings.TrimSpace(requestedSource))
 	if response != nil && strings.EqualFold(source, strings.TrimSpace(response.Src)) {

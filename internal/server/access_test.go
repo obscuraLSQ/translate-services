@@ -2,7 +2,7 @@ package server
 
 import (
 	"encoding/json"
-	"github.com/XgzK/translate-services/internal/config"
+	"github.com/obscuraLSQ/translate-services/internal/config"
 	"github.com/labstack/echo/v4"
 	"net/http"
 	"net/http/httptest"

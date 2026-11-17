@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/XgzK/translate-services/internal/config"
+	"github.com/obscuraLSQ/translate-services/internal/config"
 )
 
 var live = flag.Bool("live", false, "发送真实百度大模型翻译请求")

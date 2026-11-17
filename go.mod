@@ -1,4 +1,4 @@
-module github.com/XgzK/translate-services
+module github.com/obscuraLSQ/translate-services
 
 go 1.25
 

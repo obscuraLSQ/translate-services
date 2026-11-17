@@ -11,9 +11,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/XgzK/translate-services/internal/config"
-	"github.com/XgzK/translate-services/internal/logging"
-	"github.com/XgzK/translate-services/internal/server"
+	"github.com/obscuraLSQ/translate-services/internal/config"
+	"github.com/obscuraLSQ/translate-services/internal/logging"
+	"github.com/obscuraLSQ/translate-services/internal/server"
 )
 
 // main 是服务的入口函数，参数: 无，返回: 无

@@ -3,7 +3,7 @@ package translator
 import (
 	"sync"
 
-	"github.com/XgzK/translate-services/internal/translation"
+	"github.com/obscuraLSQ/translate-services/internal/translation"
 )
 
 // recentBaiduCache 合并百度 provider 的进行中请求，避免并发重复调用上游。

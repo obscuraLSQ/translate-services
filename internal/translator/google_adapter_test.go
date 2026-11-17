@@ -6,7 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/XgzK/translate-services/internal/langutil"
+	"github.com/obscuraLSQ/translate-services/internal/langutil"
 )
 
 // TestNewGoogleTranslator 测试谷歌翻译适配器创建，参数: 测试实例，返回: 无

@@ -14,8 +14,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/XgzK/translate-services/internal/langutil"
-	"github.com/XgzK/translate-services/internal/translation"
+	"github.com/obscuraLSQ/translate-services/internal/langutil"
+	"github.com/obscuraLSQ/translate-services/internal/translation"
 )
 
 const (
