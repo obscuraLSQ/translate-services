@@ -38,6 +38,14 @@ func (b *BaiduLLMTranslator) Translate(ctx context.Context, q, sl, tl string, dt
 }
 
 func (b *BaiduLLMTranslator) TranslateWithModel(ctx context.Context, q, sl, tl string, dt []string, model string) (*translation.Response, error) {
+	result, err := b.TranslateText(ctx, q, sl, tl, model)
+	if err != nil {
+		return nil, err
+	}
+	return buildBaiduResponse(result, dt), nil
+}
+
+func (b *BaiduLLMTranslator) TranslateText(ctx context.Context, q, sl, tl, model string) (*translation.BatchResult, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -64,23 +72,23 @@ func (b *BaiduLLMTranslator) TranslateWithModel(ctx context.Context, q, sl, tl s
 				return nil, result.err
 			}
 			if baiduSourceMatches(result.response, sl) {
-				return cloneTranslationResponse(result.response), nil
+				return translation.CloneBatchResult(result.response), nil
 			}
 			// 源语言不匹配时放弃共享结果，直接调用百度大模型接口。
-			return b.translateDirect(ctx, q, sl, tl, dt, model)
+			return b.translateDirect(ctx, q, sl, tl, model)
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}
 	}
-	response, err := b.translateDirect(ctx, q, sl, tl, dt, model)
+	response, err := b.translateDirect(ctx, q, sl, tl, model)
 	b.finishFlight(q, tl, flight, response, err)
 	if err != nil {
 		return nil, err
 	}
-	return cloneTranslationResponse(response), nil
+	return translation.CloneBatchResult(response), nil
 }
 
-func (b *BaiduLLMTranslator) translateDirect(ctx context.Context, q, sl, tl string, dt []string, model string) (*translation.Response, error) {
+func (b *BaiduLLMTranslator) translateDirect(ctx context.Context, q, sl, tl, model string) (*translation.BatchResult, error) {
 	params := newBaiduTranslationParams(q, sl, tl)
 	payload := map[string]string{"appid": b.config.AppID, "q": params.Q, "from": params.From, "to": params.To}
 	if model = strings.TrimSpace(model); model == "" {
@@ -110,7 +118,7 @@ func (b *BaiduLLMTranslator) translateDirect(ctx context.Context, q, sl, tl stri
 	if err != nil {
 		return nil, fmt.Errorf("解析百度大模型翻译响应失败: %w", err)
 	}
-	return buildBaiduResponse(result, q, sl, dt), nil
+	return buildBaiduResult(result, sl), nil
 }
 func (b *BaiduLLMTranslator) GetName() string { return "BaiduLLM" }
 

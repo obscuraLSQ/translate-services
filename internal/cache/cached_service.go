@@ -34,7 +34,8 @@ type CachedTranslationService struct {
 	writeTimeout time.Duration                  // 缓存写入超时时间
 	logger       *zerolog.Logger                // 日志器 (修复: 注入 Logger，保持一致性喵～)
 	flightMu     sync.Mutex
-	flights      map[string]*cacheFlight
+	flights      map[string]*cacheFlight[translation.Response]
+	batchFlights map[string]*cacheFlight[translation.BatchResult]
 }
 
 // CachedServiceOption 缓存服务可选配置函数类型
@@ -78,7 +79,8 @@ func NewCachedTranslationService(
 		ttl:          ttl,
 		enabled:      cfg.Enabled,
 		writeTimeout: writeTimeout,
-		flights:      make(map[string]*cacheFlight),
+		flights:      make(map[string]*cacheFlight[translation.Response]),
+		batchFlights: make(map[string]*cacheFlight[translation.BatchResult]),
 	}
 
 	// 应用可选配置

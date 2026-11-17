@@ -225,7 +225,7 @@ func awaitCacheIdle(t *testing.T, service *CachedTranslationService) {
 	defer timeout.Stop()
 	for {
 		service.flightMu.Lock()
-		count := len(service.flights)
+		count := len(service.flights) + len(service.batchFlights)
 		service.flightMu.Unlock()
 		if count == 0 {
 			return
@@ -255,11 +255,15 @@ func TestCacheFlightReleasedAfterWrite(t *testing.T) {
 					return &translation.Response{Src: "en", Sentences: []translation.Sentence{{Orig: "hello", Trans: "你好"}}}, nil
 				}}
 				service := NewCachedTranslationService(provider, store, CachedServiceConfig{Enabled: true, WriteTimeout: 100 * time.Millisecond})
-				invoke := func() (*translation.Response, error) {
+				invoke := func() (*translation.BatchResult, error) {
 					if route == "batch" {
 						return service.TranslateBatch(context.Background(), []string{"hello"}, "en", "zh", "")
 					}
-					return service.Translate(context.Background(), "hello", "en", "zh", nil)
+					response, err := service.Translate(context.Background(), "hello", "en", "zh", nil)
+					if response == nil {
+						return nil, err
+					}
+					return &translation.BatchResult{SourceLang: response.Src, Segments: []translation.Segment{{Text: response.Sentences[0].Trans}}}, err
 				}
 				first, err := invoke()
 				if err != nil {
@@ -267,9 +271,9 @@ func TestCacheFlightReleasedAfterWrite(t *testing.T) {
 				}
 				awaitConcurrency(t, store.writeStarted)
 				// A caller can modify its own response while the original is being cached.
-				first.Sentences[0].Trans = "caller modification"
+				first.Segments[0].Text = "caller modification"
 				second, err := invoke()
-				if err != nil || second.Sentences[0].Trans != "你好" || calls.Load() != 1 {
+				if err != nil || second.Segments[0].Text != "你好" || calls.Load() != 1 {
 					t.Fatalf("pending write response=%+v err=%v calls=%d", second, err, calls.Load())
 				}
 				if outcome != "timeout" {
@@ -277,7 +281,7 @@ func TestCacheFlightReleasedAfterWrite(t *testing.T) {
 				}
 				awaitCacheIdle(t, service)
 				third, err := invoke()
-				if err != nil || third.Sentences[0].Trans != "你好" {
+				if err != nil || third.Segments[0].Text != "你好" {
 					t.Fatalf("response=%+v err=%v", third, err)
 				}
 				wantCalls := int32(1)

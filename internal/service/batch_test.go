@@ -29,10 +29,10 @@ func (*singleOnlyProvider) IsAvailable() bool { return true }
 
 type nativeBatchProvider struct {
 	*singleOnlyProvider
-	batch func([]string) (*translation.Response, error)
+	batch func([]string) (*translation.BatchResult, error)
 }
 
-func (p *nativeBatchProvider) TranslateBatch(_ context.Context, texts []string, _, _, _ string) (*translation.Response, error) {
+func (p *nativeBatchProvider) TranslateBatch(_ context.Context, texts []string, _, _, _ string) (*translation.BatchResult, error) {
 	return p.batch(texts)
 }
 
@@ -54,12 +54,12 @@ func TestBatchSequentialPreservesNodesAndOptions(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(calls, texts) {
 		t.Fatalf("calls=%v err=%v", calls, err)
 	}
-	if response.Src != "en" || len(response.Sentences) != 3 || response.Sentences[0].Trans != "第一行\n第二行" {
+	if response.SourceLang != "en" || len(response.Segments) != 3 || response.Segments[0].Text != "第一行\n第二行" {
 		t.Fatalf("response=%+v", response)
 	}
-	for i, sentence := range response.Sentences {
-		if sentence.Orig != texts[i] {
-			t.Fatalf("node %d original=%q", i, sentence.Orig)
+	for i, sentence := range response.Segments {
+		if sentence.Original != texts[i] {
+			t.Fatalf("node %d original=%q", i, sentence.Original)
 		}
 	}
 	if len(fixture.Sentences) != 2 || fixture.Sentences[0].Orig != "" {
@@ -117,22 +117,22 @@ func TestBatchNativeDispatchIsStrictAndNeverRetriesAsSingles(t *testing.T) {
 					t.Fatal("native batches must not fall back to single calls")
 					return nil, nil
 				}},
-				batch: func(texts []string) (*translation.Response, error) {
+				batch: func(texts []string) (*translation.BatchResult, error) {
 					calls++
 					if !reflect.DeepEqual(texts, []string{"one", "two"}) {
 						t.Fatalf("texts=%v", texts)
 					}
 					switch scenario {
 					case "merged":
-						return batchResponse("merged"), nil
+						return neutralBatchResponse("merged"), nil
 					case "split":
-						return batchResponse("one", "two", "three"), nil
+						return neutralBatchResponse("one", "two", "three"), nil
 					case "empty":
-						return batchResponse("one", " "), nil
+						return neutralBatchResponse("one", " "), nil
 					case "error":
 						return nil, want
 					default:
-						return batchResponse("one", "two"), nil
+						return neutralBatchResponse("one", "two"), nil
 					}
 				},
 			}
@@ -141,7 +141,7 @@ func TestBatchNativeDispatchIsStrictAndNeverRetriesAsSingles(t *testing.T) {
 				t.Fatalf("calls=%d", calls)
 			}
 			if scenario == "matching" {
-				if err != nil || len(response.Sentences) != 2 {
+				if err != nil || len(response.Segments) != 2 {
 					t.Fatalf("response=%v err=%v", response, err)
 				}
 			} else if scenario == "error" {
@@ -180,7 +180,7 @@ func TestBatchSequentialMixedDetectedLanguages(t *testing.T) {
 			return response, nil
 		}}
 		response, err := TranslateBatch(context.Background(), p, []string{"en", "es", "en"}, sl, "zh", "")
-		if err != nil || response.Src != "auto" {
+		if err != nil || response.SourceLang != "auto" {
 			t.Fatalf("response=%+v err=%v", response, err)
 		}
 	}
@@ -212,4 +212,44 @@ func batchResponse(texts ...string) *translation.Response {
 		response.Sentences = append(response.Sentences, translation.Sentence{Trans: text})
 	}
 	return response
+}
+
+func neutralBatchResponse(texts ...string) *translation.BatchResult {
+	result := &translation.BatchResult{SourceLang: "en"}
+	for _, text := range texts {
+		result.Segments = append(result.Segments, translation.Segment{Text: text})
+	}
+	return result
+}
+
+type neutralSingleProvider struct {
+	*singleOnlyProvider
+	calls []string
+}
+
+func (p *neutralSingleProvider) TranslateText(_ context.Context, q, sl, tl, model string) (*translation.BatchResult, error) {
+	if sl != "auto" || tl != "zh" || model != "model" {
+		return nil, errors.New("neutral single lost request options")
+	}
+	p.calls = append(p.calls, q)
+	return neutralBatchResponse("第一行", "第二行"), nil
+}
+
+func TestBatchSequentialUsesNeutralSingleWithoutGoogleConversion(t *testing.T) {
+	p := &neutralSingleProvider{singleOnlyProvider: &singleOnlyProvider{
+		fn: func(context.Context, string, string, string, []string, string) (*translation.Response, error) {
+			t.Fatal("neutral batch must not call Google single methods")
+			return nil, nil
+		},
+	}}
+	texts := []string{"first\nsecond", "third"}
+	result, err := TranslateBatch(context.Background(), p, texts, "auto", "zh", "model")
+	if err != nil || !reflect.DeepEqual(p.calls, texts) {
+		t.Fatalf("calls=%v err=%v", p.calls, err)
+	}
+	for i, segment := range result.Segments {
+		if segment.Original != texts[i] || segment.Text != "第一行\n第二行" {
+			t.Fatalf("segment %d: %+v", i, segment)
+		}
+	}
 }

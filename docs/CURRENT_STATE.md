@@ -8,10 +8,11 @@ Last verified: 2026-11-17
 - Core contracts and batch orchestration live in `internal/translation` and `internal/service`.
 - Baidu and DeepLX adapters/settings/tests live in `internal/provider/baidu` and `internal/provider/deeplx`. Shared HTTP client setup is in `internal/httpclient`; `internal/translator` retains the factory and compatibility aliases.
 - `internal/server` exposes Google-compatible single-text and KISS batch routes, health and metrics endpoints; optional Bearer auth follows CORS preflight. Document and element-script routes plus simulated response builders have been removed; clients own webpage node extraction and restoration.
-- Batch dispatch uses native Baidu aggregation or sequential single calls, with strict multi-node counts and no partial results. Batch cleaning and size limits remain Baidu-specific.
+- Batch dispatch uses neutral `BatchResult/Segment` through Baidu aggregation, DeepLX sequential calls, fallback and cache; built-in KISS paths bypass Google `Response`. Strict multi-node counts/no partial results remain. Legacy single-only providers retain an explicit compatibility adapter.
 - Baidu cleaning preserves English source hints and maps other hints to `auto`; adapters pace at 10 QPS and merge in-flight duplicate requests.
 - Optional quota fallback advances text -> fixed `nmt` -> fixed `llm`. Text/NMT probe uncached next Beijing month; valid results restore priority. Transient failures use the next tier without tripping quota circuits.
-- Redis wrappers cache and coalesce single/batch requests through bounded asynchronous writes. Circuit and in-flight state are process-local.
+- Redis wrappers cache/coalesce through bounded asynchronous writes. Neutral batches use `batch-v2-`; old batch entries expire normally. Single caching is unchanged. Circuit/in-flight state is process-local.
+- Documented dual KISS Hooks route aggregation by `useBatchFetch` to batch, and single mode to Google single; response parsing accepts both protocols. Hooks do not themselves split/retry failed batches.
 - Offline and small real Baidu evaluations are recorded in `BAIDU_TEXT_EVALUATION.md`; sample sizes do not establish long-term stability or quality.
 
 ## In Progress

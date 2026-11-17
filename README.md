@@ -108,9 +108,11 @@ JSON POST 请求：
 
 每层结果必须非空且每段译文非空。百度实际只有一个待译节点时，允许上游返回多段，按顺序用换行合并后回填；多个待译节点仍严格要求结构化结果数量匹配。百度 Google 兼容单条路由也执行同一合并规则，缓存命中同样归一化；其他 provider 的单条响应格式不变。启用百度降级时，校验失败让当前整批进入下一层，不标记额度耗尽；最终 llm 仍失败则返回 502。月度探测绕过缓存，首次结果必须经过相同归一化和校验才能解除该层熔断；失败时保持熔断并允许下次请求再探测。批量缓存保存归一化后的完整分段，与单条缓存隔离。该规则不增加重试，数量正确无法证明语义或顺序绝对正确，后端不会按任意译文换行猜测拆分。
 
+聚合链路使用与 HTTP 协议无关的 `translation.BatchResult/Segment`：百度响应直接映射为分段结果，再由 Handler 输出 KISS 数组，不经过 Google `translation.Response`。DeepLX 逐条编排也直接返回中立结果。批量缓存使用 `batch-v2-` 命名空间，旧批量缓存不再命中并按原 TTL 过期；单条缓存不变。
+
 Google 兼容单条路由继续使用原协议。详细取舍见 [批量翻译方案](docs/KISS_BATCH_TRANSLATION_PLAN.md)。
 
-聚合和非聚合模式的可直接复制 Hook 见 [KISS Translator Hook 配置](docs/KISS_TRANSLATOR_HOOKS.md)。
+聚合和非聚合模式的可直接复制 Hook 见 [KISS Translator Hook 配置](docs/KISS_TRANSLATOR_HOOKS.md)：开启聚合走批量路由，非聚合模式及客户端非聚合重试走 Google 单条路由；若要求划词固定走单条，应使用关闭聚合的接口配置。Hook 本身不执行拆批重试。
 
 采集数据重放和本次百度文本翻译测评见 [测评说明](docs/BAIDU_TEXT_EVALUATION.md)，工具输出 HTML 对照报告、Markdown 汇总及完整 JSON/JSONL 记录。
 
@@ -169,7 +171,7 @@ Redis 翻译缓存默认有效期为 3 天（`cache.ttl: "72h"`），缓存键�
 ## 开发与测试
 
 - 运行单元测试：`go test ./...`
-- 自定义翻译提供商实现 `internal/translation.TranslationService`，可选实现 `BatchTranslationService`；在 `internal/translator` 工厂中增加构造分支。
+- 自定义翻译提供商实现 `internal/translation.TranslationService`，可选实现返回中立结果的 `TextTranslationService`（顺序逐条编排）或 `BatchTranslationService`（原生批量）；在 `internal/translator` 工厂中增加构造分支。只有旧单条契约的提供商保留兼容适配。
 - 提交前请确保 `go fmt ./...`、`go vet ./...` 能顺利通过，以维持代码质量。
 
 ## 部署建议

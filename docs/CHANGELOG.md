@@ -4,6 +4,10 @@ This file records concise, meaningful changes. It is not a session transcript.
 
 ## Unreleased
 
+### Changed
+
+- Decouple built-in KISS batch translation from Google response objects using neutral `BatchResult/Segment` across Baidu/DeepLX, tier validation, monthly probes, in-flight sharing and Redis. Preserve Google single routes and legacy single-only provider compatibility. Batch cache schema moves to `batch-v2-`; old entries expire normally. Document one pair of KISS Hooks routing by `useBatchFetch` and parsing either protocol; Hooks do not add automatic split/retry.
+
 ### Removed
 
 - Remove simulated HTML document translation (`POST /translate_a/t`), its element script (`GET /translate_a/element.js`), and unused mock response builders/tests from `internal/server/googlecompat`. Retain Google single-text and KISS batch routes for webpage text nodes. Local route regressions verify retained translations and 404 responses without provider calls for removed endpoints.

@@ -62,7 +62,7 @@ func (r *baiduRuntime) beginFlight(q, sl, tl string) (*baiduTranslationFlight, b
 	return r.recent.beginFlight(q, sl, tl)
 }
 
-func (r *baiduRuntime) finishFlight(q, tl string, flight *baiduTranslationFlight, response *translation.Response, err error) {
+func (r *baiduRuntime) finishFlight(q, tl string, flight *baiduTranslationFlight, response *translation.BatchResult, err error) {
 	r.recent.finishFlight(q, tl, flight, response, err)
 }
 

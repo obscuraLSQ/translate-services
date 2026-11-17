@@ -68,7 +68,7 @@ func (s *Server) translateBatchHandler(c echo.Context) error {
 		return BadGatewayWithDetails(c, ErrCodeTranslationFailed, "batch translation failed", err.Error())
 	}
 	for i, position := range positions {
-		results[position] = batchTranslation{Text: response.Sentences[i].Trans, Src: response.Src}
+		results[position] = batchTranslation{Text: response.Segments[i].Text, Src: response.SourceLang}
 	}
 	return c.JSON(http.StatusOK, results)
 }

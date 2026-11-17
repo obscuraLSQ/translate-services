@@ -33,12 +33,19 @@ func (p *batchTestProvider) TranslateWithModel(_ context.Context, q, sl, tl stri
 }
 func (p *batchTestProvider) GetName() string { return p.name }
 func (*batchTestProvider) IsAvailable() bool { return true }
-func (p *batchTestProvider) TranslateBatch(ctx context.Context, texts []string, sl, tl, model string) (*translation.Response, error) {
+func (p *batchTestProvider) TranslateBatch(ctx context.Context, texts []string, sl, tl, model string) (*translation.BatchResult, error) {
 	response, err := p.TranslateWithModel(ctx, strings.Join(texts, "\n"), sl, tl, []string{"t"}, model)
-	if err == nil && len(texts) == 1 {
-		response, err = translator.NormalizeSingleResponse(response, texts[0])
+	if err != nil || response == nil {
+		return nil, err
 	}
-	return response, err
+	result := &translation.BatchResult{SourceLang: response.Src}
+	for _, sentence := range response.Sentences {
+		result.Segments = append(result.Segments, translation.Segment{Original: sentence.Orig, Text: sentence.Trans})
+	}
+	if len(texts) == 1 {
+		return translation.NormalizeTextResult(result, texts[0])
+	}
+	return result, nil
 }
 func (p *batchTestProvider) NormalizeSingleResponse(response *translation.Response, original string) (*translation.Response, error) {
 	return translator.NormalizeSingleResponse(response, original)
@@ -188,7 +195,7 @@ func TestBatchFallbackCachePreservesSegmentsAndRejectsInvalid(t *testing.T) {
 	}
 	// Corrupt the text batch cache: validation ignores it and calls the real adapter again.
 	encoded, _ := json.Marshal(request.Texts)
-	key := cache.NewKeyGenerator().Generate("batch-v1-Baidu", string(encoded), "en", "zh", "")
+	key := cache.NewKeyGenerator().Generate("batch-v2-Baidu", string(encoded), "en", "zh", "")
 	store.mu.Lock()
 	store.values[key] = []byte(`{"src":"en","sentences":[{"trans":"merged"}]}`)
 	store.mu.Unlock()

@@ -7,7 +7,7 @@ import (
 )
 
 // NormalizeSingleResponse 将一个 q 的多个非空句子按上游顺序合并为一个句子。
-// 逐条模式只在各节点内部合并；原生多节点批量仍由 ValidateBatchResponse 严格检查数量。
+// 仅用于 Google 单条响应；中立多节点批量由 ValidateBatchResult 严格检查数量。
 func NormalizeSingleResponse(response *Response, original string) (*Response, error) {
 	if response == nil || len(response.Sentences) <= 1 {
 		return response, nil

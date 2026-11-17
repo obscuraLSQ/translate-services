@@ -23,7 +23,7 @@ func batchResponse(texts ...string) *translation.Response {
 }
 
 // 百度降级夹具显式提供聚合能力，保留一次上游调用的数量校验语义。
-func (p *fallbackTestProvider) TranslateBatch(ctx context.Context, texts []string, sl, tl, model string) (*translation.Response, error) {
+func (p *fallbackTestProvider) TranslateBatch(ctx context.Context, texts []string, sl, tl, model string) (*translation.BatchResult, error) {
 	return translateBaiduBatch(ctx, p, texts, sl, tl, model)
 }
 
@@ -57,10 +57,10 @@ func TestBatchSingleNodeJoinsOnlyNonemptyTranslations(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || len(response.Sentences) != 1 || response.Sentences[0].Trans != test.want || response.Src != "en" {
+			if err != nil || len(response.Segments) != 1 || response.Segments[0].Text != test.want || response.SourceLang != "en" {
 				t.Fatalf("response=%v err=%v", response, err)
 			}
-			if originalCount > 1 && (response.Sentences[0].Orig != test.texts[0] || len(test.result.Sentences) != originalCount || test.result.Sentences[0].Trans == test.want) {
+			if originalCount > 1 && (response.Segments[0].Original != test.texts[0] || len(test.result.Sentences) != originalCount || test.result.Sentences[0].Trans == test.want) {
 				t.Fatal("joined result must keep the input node and leave the provider response unchanged")
 			}
 			if p.callCount() != 1 {
@@ -107,10 +107,10 @@ func TestBatchSingleNodeMonthlyProbe(t *testing.T) {
 					t.Fatalf("response=%v err=%v exhausted=%v probing=%v", response, err, service.exhausted, service.probing)
 				}
 				if empty {
-					if fallback.callCount() != 1 || response.Sentences[0].Trans != "兜底" || !service.nextProbe.Equal(now) {
+					if fallback.callCount() != 1 || response.Segments[0].Text != "兜底" || !service.nextProbe.Equal(now) {
 						t.Fatal("invalid probe must fall back and remain eligible")
 					}
-				} else if fallback.callCount() != 0 || response.Sentences[0].Trans != "一\n二" || !service.nextProbe.IsZero() {
+				} else if fallback.callCount() != 0 || response.Segments[0].Text != "一\n二" || !service.nextProbe.IsZero() {
 					t.Fatal("valid joined first probe must restore this tier without fallback")
 				}
 			})
@@ -131,7 +131,7 @@ func TestBatchSingleNodeLLMFallbackJoinsWithoutRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	response, err := translationservice.TranslateBatch(context.Background(), chain, []string{"one"}, "en", "zh", "")
-	if err != nil || len(response.Sentences) != 1 || response.Sentences[0].Trans != "一\n二" {
+	if err != nil || len(response.Segments) != 1 || response.Segments[0].Text != "一\n二" {
 		t.Fatalf("response=%v err=%v", response, err)
 	}
 	if text.callCount() != 1 || nmt.callCount() != 1 || llm.callCount() != 1 || chain.exhausted || nmtTier.exhausted {
@@ -171,7 +171,7 @@ func TestBatchFallbackValidatesEveryTier(t *testing.T) {
 				if response != nil || !errors.Is(err, translation.ErrBatchResult) {
 					t.Fatalf("response=%v err=%v", response, err)
 				}
-			} else if err != nil || response.Sentences[0].Trans != test.want {
+			} else if err != nil || response.Segments[0].Text != test.want {
 				t.Fatalf("response=%v err=%v", response, err)
 			}
 			for i, want := range test.calls {
@@ -185,7 +185,7 @@ func TestBatchFallbackValidatesEveryTier(t *testing.T) {
 			// A later batch still starts at text; prior mismatches do not trip its circuit.
 			providers[0].fn = func() (*translation.Response, error) { return batchResponse("recovered1", "recovered2"), nil }
 			response, err = translationservice.TranslateBatch(context.Background(), chain, []string{"one", "two"}, "en", "zh", "")
-			if err != nil || response.Sentences[0].Trans != "recovered1" {
+			if err != nil || response.Segments[0].Text != "recovered1" {
 				t.Fatalf("response=%v err=%v", response, err)
 			}
 		})
@@ -242,10 +242,10 @@ func TestBatchMonthlyProbeOnlyClearsAfterFirstValidResult(t *testing.T) {
 					t.Fatal("first monthly result must come from uncached probe")
 				}
 				if test.clears {
-					if !service.nextProbe.IsZero() || response.Sentences[0].Trans != "probe1" {
+					if !service.nextProbe.IsZero() || response.Segments[0].Text != "probe1" {
 						t.Fatalf("probe not accepted: %v", response)
 					}
-				} else if !service.nextProbe.Equal(eligibleAt) || response.Sentences[0].Trans != "fallback1" {
+				} else if !service.nextProbe.Equal(eligibleAt) || response.Segments[0].Text != "fallback1" {
 					t.Fatal("invalid first probe must keep circuit open and remain eligible")
 				}
 			})
@@ -313,7 +313,7 @@ func TestBaiduBatchHTTPCountFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	response, err := translationservice.TranslateBatch(context.Background(), chain, []string{"one", "two"}, "en", "zh-CN", "ignored")
-	if err != nil || response.Sentences[0].Trans != "一" || response.Sentences[1].Trans != "二" {
+	if err != nil || response.Segments[0].Text != "一" || response.Segments[1].Text != "二" {
 		t.Fatalf("response=%v err=%v", response, err)
 	}
 	for _, want := range []string{"text", "nmt", "llm"} {
@@ -351,7 +351,7 @@ func TestBatchMismatchWithExhaustedNMTKeepsTextAvailable(t *testing.T) {
 	}
 	text.fn = func() (*translation.Response, error) { return batchResponse("text1", "text2"), nil }
 	response, err := translationservice.TranslateBatch(context.Background(), chain, []string{"one", "two"}, "en", "zh", "")
-	if err != nil || response.Sentences[0].Trans != "text1" || nmt.callCount() != 1 || llm.callCount() != 1 {
+	if err != nil || response.Segments[0].Text != "text1" || nmt.callCount() != 1 || llm.callCount() != 1 {
 		t.Fatalf("response=%v err=%v nmt calls=%d llm calls=%d", response, err, nmt.callCount(), llm.callCount())
 	}
 }
@@ -376,7 +376,7 @@ func TestBatchInvalidBaiduPayloadFallsThrough(t *testing.T) {
 				t.Fatal(err)
 			}
 			response, err := translationservice.TranslateBatch(context.Background(), service, []string{"one", "two"}, "en", "zh", "")
-			if err != nil || response.Sentences[0].Trans != "一" || next.callCount() != 1 || service.exhausted {
+			if err != nil || response.Segments[0].Text != "一" || next.callCount() != 1 || service.exhausted {
 				t.Fatalf("response=%v err=%v fallback calls=%d exhausted=%v", response, err, next.callCount(), service.exhausted)
 			}
 			// The same invalid success payload remains a direct error for single calls.
@@ -386,4 +386,16 @@ func TestBatchInvalidBaiduPayloadFallsThrough(t *testing.T) {
 			}
 		})
 	}
+}
+
+func (p *fallbackTestProvider) TranslateText(ctx context.Context, q, sl, tl, model string) (*translation.BatchResult, error) {
+	response, err := p.TranslateWithModel(ctx, q, sl, tl, []string{"t"}, model)
+	if response == nil {
+		return nil, err
+	}
+	result := &translation.BatchResult{SourceLang: response.Src}
+	for _, sentence := range response.Sentences {
+		result.Segments = append(result.Segments, translation.Segment{Original: sentence.Orig, Text: sentence.Trans})
+	}
+	return result, err
 }

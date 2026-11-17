@@ -9,26 +9,26 @@ import (
 )
 
 // TranslateBatch 使用独立命名空间保存完整分段，避免单条缓存扁平化结果。
-func (c *CachedTranslationService) TranslateBatch(ctx context.Context, texts []string, sl, tl, model string) (*translation.Response, error) {
+func (c *CachedTranslationService) TranslateBatch(ctx context.Context, texts []string, sl, tl, model string) (*translation.BatchResult, error) {
 	if !c.enabled || c.cache == nil {
 		return translationservice.TranslateBatch(ctx, c.service, texts, sl, tl, model)
 	}
 	identity, _ := json.Marshal([]any{"batch", texts, sl, tl, model})
-	return c.withCacheFlight(ctx, string(identity), func() (*translation.Response, func(), error) {
+	return withFlight(c, c.batchFlights, translation.CloneBatchResult, ctx, string(identity), func() (*translation.BatchResult, func(), error) {
 		return c.translateBatchCached(ctx, texts, sl, tl, model)
 	})
 }
 
-func (c *CachedTranslationService) translateBatchCached(ctx context.Context, texts []string, sl, tl, model string) (*translation.Response, func(), error) {
+func (c *CachedTranslationService) translateBatchCached(ctx context.Context, texts []string, sl, tl, model string) (*translation.BatchResult, func(), error) {
 	// JSON 数组保留文本边界；模型、语言和 provider 继续隔离。
 	encoded, err := json.Marshal(texts)
 	if err != nil {
 		return nil, nil, err
 	}
-	key := c.keyGenerator.Generate("batch-v1-"+c.service.GetName(), string(encoded), sl, tl, model)
+	key := c.keyGenerator.Generate("batch-v2-"+c.service.GetName(), string(encoded), sl, tl, model)
 	if data, err := c.cache.Get(ctx, key); err == nil && len(data) > 0 {
-		var response translation.Response
-		if json.Unmarshal(data, &response) == nil && translation.ValidateBatchResponse(&response, len(texts)) == nil {
+		var response translation.BatchResult
+		if json.Unmarshal(data, &response) == nil && translation.ValidateBatchResult(&response, len(texts)) == nil {
 			return &response, nil, nil
 		}
 	}

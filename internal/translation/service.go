@@ -4,7 +4,8 @@ package translation
 
 import "context"
 
-// TranslationService translates one input, optionally selecting a provider model.
+// TranslationService is the existing Google-compatible single-input contract.
+// Neutral text/batch capabilities below avoid this response shape for KISS requests.
 // dt selects response data (t=translation, rm=transliteration, bd=dictionary,
 // qca=spelling, ex=examples). Providers report failures through error.
 type TranslationService interface {
@@ -14,10 +15,16 @@ type TranslationService interface {
 	IsAvailable() bool
 }
 
-// BatchTranslationService is optional. Success must contain one nonempty Sentence
+// BatchTranslationService is optional. Success must contain one nonempty Segment
 // per input node in the same order. Implementations own upstream segmentation.
 type BatchTranslationService interface {
-	TranslateBatch(context.Context, []string, string, string, string) (*Response, error)
+	TranslateBatch(context.Context, []string, string, string, string) (*BatchResult, error)
+}
+
+// TextTranslationService exposes one input without a Google response conversion.
+// Sentence splitting is allowed; callers normalize within this input node.
+type TextTranslationService interface {
+	TranslateText(context.Context, string, string, string, string) (*BatchResult, error)
 }
 
 // SingleResponseNormalizer optionally normalizes the response for one original input.

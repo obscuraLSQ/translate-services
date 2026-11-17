@@ -28,7 +28,7 @@ Translate Services is a Go HTTP gateway for webpage text-node translation. Brows
 
 - Requires Go 1.25 or newer.
 - Configuration is loaded from YAML and environment overrides; credentials must be supplied at runtime rather than committed to the repository.
-- The public translation response follows the structures in `internal/translation` for compatibility with existing clients.
+- Google single responses retain `translation.Response`; KISS batches use neutral `BatchResult/Segment` internally and ordered `{text,src}` HTTP arrays.
 - Baidu requests are limited to 2,000 Unicode characters/6,000 bytes and serialized with a 100 ms interval per adapter instance for both general and LLM translation.
 
 ## Success Criteria

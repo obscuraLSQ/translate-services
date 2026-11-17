@@ -20,7 +20,7 @@ func ValidateBatchResponse(response *translation.Response, count int) error {
 	return translation.ValidateBatchResponse(response, count)
 }
 
-func TranslateBatch(ctx context.Context, service TranslationService, texts []string, sl, tl, model string) (*translation.Response, error) {
+func TranslateBatch(ctx context.Context, service TranslationService, texts []string, sl, tl, model string) (*translation.BatchResult, error) {
 	return translationservice.TranslateBatch(ctx, service, texts, sl, tl, model)
 }
 

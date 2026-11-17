@@ -126,7 +126,15 @@ func (b *BaiduTranslator) Translate(ctx context.Context, q, sl, tl string, dt []
 }
 
 // TranslateWithModel 执行百度翻译，百度接口暂不使用模型参数。
-func (b *BaiduTranslator) TranslateWithModel(ctx context.Context, q, sl, tl string, dt []string, _ string) (*translation.Response, error) {
+func (b *BaiduTranslator) TranslateWithModel(ctx context.Context, q, sl, tl string, dt []string, model string) (*translation.Response, error) {
+	result, err := b.TranslateText(ctx, q, sl, tl, model)
+	if err != nil {
+		return nil, err
+	}
+	return buildBaiduResponse(result, dt), nil
+}
+
+func (b *BaiduTranslator) TranslateText(ctx context.Context, q, sl, tl, _ string) (*translation.BatchResult, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -158,22 +166,22 @@ func (b *BaiduTranslator) TranslateWithModel(ctx context.Context, q, sl, tl stri
 			return nil, result.err
 		}
 		if baiduSourceMatches(result.response, sl) {
-			return cloneTranslationResponse(result.response), nil
+			return translation.CloneBatchResult(result.response), nil
 		}
 		// 不匹配：放弃共享结果，直接调百度，不再经过 beginFlight
-		return b.translateDirect(ctx, q, sl, tl, dt)
+		return b.translateDirect(ctx, q, sl, tl)
 	}
 
-	response, err := b.translateDirect(ctx, q, sl, tl, dt)
+	response, err := b.translateDirect(ctx, q, sl, tl)
 	b.finishFlight(q, tl, flight, response, err)
 	if err != nil {
 		return nil, err
 	}
-	return cloneTranslationResponse(response), nil
+	return translation.CloneBatchResult(response), nil
 }
 
 // translateDirect 直接调百度并构造 response，不参与 singleflight。
-func (b *BaiduTranslator) translateDirect(ctx context.Context, q, sl, tl string, dt []string) (*translation.Response, error) {
+func (b *BaiduTranslator) translateDirect(ctx context.Context, q, sl, tl string) (*translation.BatchResult, error) {
 	data, err := b.translate(ctx, q, sl, tl)
 	if err != nil {
 		return nil, err
@@ -182,33 +190,38 @@ func (b *BaiduTranslator) translateDirect(ctx context.Context, q, sl, tl string,
 	if err != nil {
 		return nil, fmt.Errorf("解析百度翻译响应失败: %w", err)
 	}
-	return buildBaiduResponse(result, q, sl, dt), nil
+	return buildBaiduResult(result, sl), nil
 }
 
-// buildBaiduResponse 将百度通用文本和大模型接口的统一 trans_result 响应转换为项目响应。
-func buildBaiduResponse(result *baiduSuccessResponse, original, requestedSource string, dt []string) *translation.Response {
+// buildBaiduResult maps provider segments directly into protocol-independent results.
+func buildBaiduResult(result *baiduSuccessResponse, requestedSource string) *translation.BatchResult {
 	source := normalizeBaiduSource(result.From)
 	if source == "" {
 		source = normalizeBaiduSource(baiduLanguage(requestedSource))
 	}
-	response := &translation.Response{
-		Src: source,
-		LDResult: &translation.LanguageDetectionResult{
-			Srclangs:            []string{source},
-			SrclangsConfidences: []float64{0.99},
-		},
+	response := &translation.BatchResult{SourceLang: source, Segments: make([]translation.Segment, len(result.TransResult))}
+	for i, segment := range result.TransResult {
+		response.Segments[i] = translation.Segment{Original: segment.Src, Text: segment.Dst}
 	}
+	return response
+}
+
+// buildBaiduResponse is used only by the Google-compatible single-text API.
+func buildBaiduResponse(result *translation.BatchResult, dt []string) *translation.Response {
+	response := &translation.Response{Src: result.SourceLang, LDResult: &translation.LanguageDetectionResult{
+		Srclangs: []string{result.SourceLang}, SrclangsConfidences: []float64{0.99},
+	}}
 	if langutil.Includes(dt, "t") || len(dt) == 0 {
-		for _, sentence := range result.TransResult {
-			response.Sentences = append(response.Sentences, translation.Sentence{Orig: sentence.Src, Trans: sentence.Dst, Backend: 1})
+		for _, segment := range result.Segments {
+			response.Sentences = append(response.Sentences, translation.Sentence{Orig: segment.Original, Trans: segment.Text, Backend: 1})
 		}
 	}
 	return response
 }
 
-func baiduSourceMatches(response *translation.Response, requested string) bool {
+func baiduSourceMatches(response *translation.BatchResult, requested string) bool {
 	requested = baiduLanguage(requested)
-	return requested == "auto" || (response != nil && baiduLanguage(response.Src) == requested)
+	return requested == "auto" || (response != nil && baiduLanguage(response.SourceLang) == requested)
 }
 
 // parseBaiduResponse 按百度响应类型解析成功或失败结果。

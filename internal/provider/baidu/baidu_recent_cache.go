@@ -19,7 +19,7 @@ type baiduTranslationFlight struct {
 }
 
 type baiduTranslationResult struct {
-	response *translation.Response
+	response *translation.BatchResult
 	err      error
 }
 
@@ -45,7 +45,7 @@ func (c *recentBaiduCache) beginFlight(q, sl, tl string) (*baiduTranslationFligh
 	return flight, true
 }
 
-func (c *recentBaiduCache) finishFlight(q, tl string, flight *baiduTranslationFlight, response *translation.Response, err error) {
+func (c *recentBaiduCache) finishFlight(q, tl string, flight *baiduTranslationFlight, response *translation.BatchResult, err error) {
 	c.mu.Lock()
 	if c.flights[baiduInFlightKey(q, tl)] == flight {
 		delete(c.flights, baiduInFlightKey(q, tl))
@@ -54,8 +54,4 @@ func (c *recentBaiduCache) finishFlight(q, tl string, flight *baiduTranslationFl
 	flight.result = baiduTranslationResult{response: response, err: err}
 	close(flight.done)
 	c.mu.Unlock()
-}
-
-func cloneTranslationResponse(response *translation.Response) *translation.Response {
-	return translation.CloneResponse(response)
 }
