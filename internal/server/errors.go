@@ -17,7 +17,6 @@ type APIError struct {
 const (
 	ErrCodeInvalidRequest     = "INVALID_REQUEST"
 	ErrCodeMissingParameter   = "MISSING_PARAMETER"
-	ErrCodeUnsupportedFormat  = "UNSUPPORTED_FORMAT"
 	ErrCodeServiceUnavailable = "SERVICE_UNAVAILABLE"
 	ErrCodeInternalError      = "INTERNAL_ERROR"
 	ErrCodeTranslationFailed  = "TRANSLATION_FAILED"

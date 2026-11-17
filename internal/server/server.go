@@ -17,7 +17,6 @@ import (
 	"github.com/obscuraLSQ/translate-services/internal/cache"
 	"github.com/obscuraLSQ/translate-services/internal/config"
 	"github.com/obscuraLSQ/translate-services/internal/provider/baidu"
-	"github.com/obscuraLSQ/translate-services/internal/server/googlecompat"
 	"github.com/obscuraLSQ/translate-services/internal/translation"
 	"github.com/obscuraLSQ/translate-services/internal/translator"
 )
@@ -346,49 +345,6 @@ func summarizeOriginalText(text string) string {
 	return string(runes[:maxRunes]) + "…"
 }
 
-// translateDocumentHandler 处理文档翻译请求，参数: Echo 上下文，返回: 处理结果的错误
-func (s *Server) translateDocumentHandler(c echo.Context) error {
-	// 首先检查必需的查询参数 (修复：先检查缺失参数再检查格式喵～)
-	requiredQueryParams := []string{"client", "sl", "tl", "format", "tk"}
-	var missing []string
-	for _, key := range requiredQueryParams {
-		if strings.TrimSpace(c.QueryParam(key)) == "" {
-			missing = append(missing, key)
-		}
-	}
-
-	// 检查必需的表单参数
-	q := c.FormValue("q")
-	if strings.TrimSpace(q) == "" {
-		missing = append(missing, "q")
-	}
-
-	// 如果有缺失参数，立即返回错误
-	if len(missing) > 0 {
-		return BadRequestWithDetails(c, ErrCodeMissingParameter, "missing required parameters", map[string]interface{}{
-			"missing_fields": missing,
-		})
-	}
-
-	// 参数完整后，再验证格式
-	format := c.QueryParam("format")
-	if strings.ToLower(format) != "html" {
-		return BadRequestWithDetails(c, ErrCodeUnsupportedFormat, "unsupported format", map[string]interface{}{
-			"format":    format,
-			"supported": []string{"html"},
-		})
-	}
-
-	resp := googlecompat.BuildDocumentResponse(q, c.QueryParam("sl"))
-	return c.JSON(http.StatusOK, resp)
-}
-
-// elementHandler 返回元素脚本，参数: Echo 上下文，返回: 处理结果的错误
-func (s *Server) elementHandler(c echo.Context) error {
-	js := googlecompat.ElementScript()
-	return c.Blob(http.StatusOK, "text/javascript; charset=utf-8", []byte(js))
-}
-
 // healthHandler 健康检查，参数: Echo 上下文，返回: 处理结果的错误
 func (s *Server) healthHandler(c echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]interface{}{
@@ -451,11 +407,9 @@ func (s *Server) configureMiddleware() {
 
 // registerRoutes 注册路由，参数: 无（使用接收者），返回: 无
 func (s *Server) registerRoutes() {
-	s.echo.GET("/translate_a/element.js", s.elementHandler)
 	s.echo.GET("/translate_a/single", s.translateHandler)
 	s.echo.POST("/translate_a/single", s.translateHandler)
 	s.echo.POST("/translate/batch", s.translateBatchHandler)
-	s.echo.POST("/translate_a/t", s.translateDocumentHandler)
 	s.echo.GET("/healthz", s.healthHandler)
 	s.echo.GET("/metrics", echoprometheus.NewHandler())
 }

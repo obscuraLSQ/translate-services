@@ -1,6 +1,6 @@
 # Translate Services
 
-一个基于 Echo 与自定义 DeepLX 适配层的轻量化翻译服务，提供与 Google Translate 接口兼容的 `/translate_a/single` 以及 `/translate_a/t` 端点，内建健康检查与 Prometheus 指标暴露能力，方便快速集成到现有工具链。
+一个用于网页文本节点翻译的轻量服务，支持百度和 DeepLX，提供 Google 兼容单条接口 `/translate_a/single` 与 KISS 自定义批量接口 `/translate/batch`，内建健康检查与 Prometheus 指标。网页节点提取与译文回填由客户端负责，后端不接收整份 HTML 文档或文件进行翻译。
 
 ## 特性
 
@@ -108,18 +108,11 @@ JSON POST 请求：
 
 每层结果必须非空且每段译文非空。百度实际只有一个待译节点时，允许上游返回多段，按顺序用换行合并后回填；多个待译节点仍严格要求结构化结果数量匹配。百度 Google 兼容单条路由也执行同一合并规则，缓存命中同样归一化；其他 provider 的单条响应格式不变。启用百度降级时，校验失败让当前整批进入下一层，不标记额度耗尽；最终 llm 仍失败则返回 502。月度探测绕过缓存，首次结果必须经过相同归一化和校验才能解除该层熔断；失败时保持熔断并允许下次请求再探测。批量缓存保存归一化后的完整分段，与单条缓存隔离。该规则不增加重试，数量正确无法证明语义或顺序绝对正确，后端不会按任意译文换行猜测拆分。
 
-原有 Google 兼容路由继续使用原协议。详细取舍见 [批量翻译方案](docs/KISS_BATCH_TRANSLATION_PLAN.md)。
+Google 兼容单条路由继续使用原协议。详细取舍见 [批量翻译方案](docs/KISS_BATCH_TRANSLATION_PLAN.md)。
 
 聚合和非聚合模式的可直接复制 Hook 见 [KISS Translator Hook 配置](docs/KISS_TRANSLATOR_HOOKS.md)。
 
 采集数据重放和本次百度文本翻译测评见 [测评说明](docs/BAIDU_TEXT_EVALUATION.md)，工具输出 HTML 对照报告、Markdown 汇总及完整 JSON/JSONL 记录。
-
-### `POST /translate_a/t`
-
-- 用于 HTML 文档翻译，需保证 `format=html`。
-- Query 参数：`client, sl, tl, format, tk`。
-- Body：`form-data` 中包含 `q`（原文 HTML）。
-- 若缺失任何必填字段将返回 `400`。
 
 ### 其他端点
 
@@ -166,7 +159,6 @@ Redis 翻译缓存默认有效期为 3 天（`cache.ttl: "72h"`），缓存键�
 ├── main.go                # 服务入口，加载配置并启动 Echo
 ├── internal/config        # 配置解析与校验
 ├── internal/server        # Echo 服务、路由、中间件与 Handler
-├── internal/server/googlecompat # 谷歌兼容响应构造器和元素脚本
 ├── internal/translation   # 底层翻译契约、响应类型与结构校验（仅依赖标准库）
 ├── internal/service       # 通用批量编排：原生批量或逐条调用
 ├── internal/provider/baidu # 百度文本、NMT/LLM 与额度降级

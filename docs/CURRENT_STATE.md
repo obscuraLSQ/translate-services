@@ -5,9 +5,9 @@ Last verified: 2026-11-17
 ## Implemented
 
 - `main.go` starts Echo with graceful shutdown.
-- Core contracts and batch orchestration live in `internal/translation` and `internal/service`; Google HTTP helpers live in `server/googlecompat`.
+- Core contracts and batch orchestration live in `internal/translation` and `internal/service`.
 - Baidu and DeepLX adapters/settings/tests live in `internal/provider/baidu` and `internal/provider/deeplx`. Shared HTTP client setup is in `internal/httpclient`; `internal/translator` retains the factory and compatibility aliases.
-- `internal/server` exposes Google-compatible and KISS batch routes, helper script, health and metrics endpoints; optional Bearer auth follows CORS preflight.
+- `internal/server` exposes Google-compatible single-text and KISS batch routes, health and metrics endpoints; optional Bearer auth follows CORS preflight. Document and element-script routes plus simulated response builders have been removed; clients own webpage node extraction and restoration.
 - Batch dispatch uses native Baidu aggregation or sequential single calls, with strict multi-node counts and no partial results. Batch cleaning and size limits remain Baidu-specific.
 - Baidu cleaning preserves English source hints and maps other hints to `auto`; adapters pace at 10 QPS and merge in-flight duplicate requests.
 - Optional quota fallback advances text -> fixed `nmt` -> fixed `llm`. Text/NMT probe uncached next Beijing month; valid results restore priority. Transient failures use the next tier without tripping quota circuits.

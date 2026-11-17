@@ -4,6 +4,10 @@ This file records concise, meaningful changes. It is not a session transcript.
 
 ## Unreleased
 
+### Removed
+
+- Remove simulated HTML document translation (`POST /translate_a/t`), its element script (`GET /translate_a/element.js`), and unused mock response builders/tests from `internal/server/googlecompat`. Retain Google single-text and KISS batch routes for webpage text nodes. Local route regressions verify retained translations and 404 responses without provider calls for removed endpoints.
+
 ### Added
 
 - Complete optional batch dispatch: explicit Baidu text/NMT/LLM aggregation preserves strict count validation; providers without batch support translate nodes sequentially with ordered results and per-node sentence joining. Failures stop without partial results. Local regressions cover native dispatch, cancellation, validation, failed-batch cache exclusion, and real DeepLX adapter success through batch/cache/Google routes; no paid upstream calls. HTTP cleaning/limits and DeepLX failure semantics remain unchanged.

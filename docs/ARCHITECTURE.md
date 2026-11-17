@@ -20,7 +20,6 @@ The executable loads `config.Config`, creates a structured logger and `server.Se
 | Baidu adapters | Signed form and API-key JSON requests, language mapping, throttling/limits | `internal/provider/baidu` | Implemented |
 | Baidu fallback | Nested general -> nmt -> llm routing, independent monthly machine-tier probes | `internal/provider/baidu/baidu_fallback.go` | Implemented |
 | Cache decorator | Redis lookup/write around provider calls | `internal/cache` | Implemented |
-| Google HTTP helpers | Document response builders and element script | `internal/server/googlecompat` | Implemented |
 
 ## Data Flow
 
@@ -38,7 +37,7 @@ The executable loads `config.Config`, creates a structured logger and `server.Se
 
 Temporary: `internal/translator` retains interface/type aliases and forwarding functions for source compatibility, and still owns the provider factory. `internal/server/batch.go` still applies Baidu cleaning and input limits because the existing aggregate HTTP handler uses those provider rules. Interface signatures, response JSON, configuration fields, routes, cache keys and fallback behavior are preserved.
 
-The HTTP compatibility contract is implemented by `POST /translate_a/single` and `POST /translate_a/t`; support routes are `GET /translate_a/element.js`, `/healthz`, and `/metrics`.
+The Google-compatible single-text contract is implemented by `GET` and `POST /translate_a/single`; support routes are `GET /healthz` and `GET /metrics`. Browser clients extract webpage text nodes and restore translations. Full HTML/file translation is outside scope: the simulated document response builders, `/translate_a/t` and `/translate_a/element.js` have been removed together with `internal/server/googlecompat`. Shared response types and provider conversion remain in their existing packages.
 
 The independent `/translate/batch` route follows KISS's default custom aggregate protocol, requiring no Hooks. Array positions provide batch identity; IDs are not sent upstream. Count validation cannot establish semantic completeness or detect reordered translations. The backend never guesses boundaries by splitting translated newlines.
 
