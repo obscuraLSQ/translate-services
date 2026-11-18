@@ -6,6 +6,8 @@ This file records concise, meaningful changes. It is not a session transcript.
 
 ### Changed
 
+- Move provider factory, Redis setup/cache decorators and Baidu fallback-chain assembly into `internal/app`. Main injects the assembled service into HTTP and closes the shared cache after HTTP shutdown. Server requires a supplied service; translator factory/config names remain compatibility aliases. Preserve protocols, independent tier caches and uncached monthly probes; local composition/lifecycle and HTTP regressions verify the boundary.
+
 - Decouple built-in KISS batch translation from Google response objects using neutral `BatchResult/Segment` across Baidu/DeepLX, tier validation, monthly probes, in-flight sharing and Redis. Preserve Google single routes and legacy single-only provider compatibility. Batch cache schema moves to `batch-v2-`; old entries expire normally. Document one pair of KISS Hooks routing by `useBatchFetch` and parsing either protocol; Hooks do not add automatic split/retry.
 
 ### Removed

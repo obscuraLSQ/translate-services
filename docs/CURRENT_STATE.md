@@ -1,12 +1,13 @@
 # Current State
 
-Last verified: 2026-11-17
+Last verified: 2026-11-19
 
 ## Implemented
 
 - `main.go` starts Echo with graceful shutdown.
 - Core contracts and batch orchestration live in `internal/translation` and `internal/service`.
-- Baidu and DeepLX adapters/settings/tests live in `internal/provider/baidu` and `internal/provider/deeplx`. Shared HTTP client setup is in `internal/httpclient`; `internal/translator` retains the factory and compatibility aliases.
+- Baidu and DeepLX adapters/settings/tests live in `internal/provider/baidu` and `internal/provider/deeplx`. Shared HTTP client setup is in `internal/httpclient`; `internal/translator` retains compatibility aliases/forwarders.
+- `internal/app` owns provider creation, per-tier cache wrapping and fallback assembly. `main` injects the ready service into HTTP and closes the shared cache after HTTP shutdown. Factory aliases preserve existing translator callers.
 - `internal/server` exposes Google-compatible single-text and KISS batch routes, health and metrics endpoints; optional Bearer auth follows CORS preflight. Document and element-script routes plus simulated response builders have been removed; clients own webpage node extraction and restoration.
 - Batch dispatch uses neutral `BatchResult/Segment` through Baidu aggregation, DeepLX sequential calls, fallback and cache; built-in KISS paths bypass Google `Response`. Strict multi-node counts/no partial results remain. Legacy single-only providers retain an explicit compatibility adapter.
 - Baidu cleaning preserves English source hints and maps other hints to `auto`; adapters pace at 10 QPS and merge in-flight duplicate requests.
@@ -34,7 +35,7 @@ Last verified: 2026-11-17
 
 - Start-up: `main.go`, `config.example.yaml`.
 - HTTP wiring: `internal/server/server.go`.
-- Contracts/dispatch: `internal/translation`, `internal/service`; providers: `internal/provider/`; factory: `internal/translator`.
+- Contracts/dispatch: `internal/translation`, `internal/service`; providers: `internal/provider/`; composition/factory: `internal/app`.
 - Checks: `go test ./...`; memory validation: `python scripts/validate.py .`.
 
 Boundary: q <= 6000 characters; required sl/tl, tl != auto. Default body limit: 131072 bytes. Optional access_token / ACCESS_TOKEN exempts /healthz.

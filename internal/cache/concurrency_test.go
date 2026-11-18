@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/obscuraLSQ/translate-services/internal/provider/baidu"
 	"github.com/obscuraLSQ/translate-services/internal/translation"
-	"github.com/obscuraLSQ/translate-services/internal/translator"
 )
 
 // Controlled cache seam: delaying SET models the asynchronous write window.
@@ -117,12 +117,12 @@ func TestBaiduCacheConcurrentRequests(t *testing.T) {
 					}))
 					defer upstream.Close()
 					defer unblock()
-					var service translator.TranslationService
+					var service translation.TranslationService
 					var err error
 					if provider == "text" {
-						service, err = translator.NewBaiduTranslator(translator.BaiduConfig{AppID: "app", AppKey: "key", BaseURL: upstream.URL})
+						service, err = baidu.NewBaiduTranslator(baidu.Config{AppID: "app", AppKey: "key", BaseURL: upstream.URL})
 					} else {
-						service, err = translator.NewBaiduLLMTranslator(translator.BaiduLLMConfig{AppID: "app", APIKey: "key", BaseURL: upstream.URL, ModelType: provider})
+						service, err = baidu.NewBaiduLLMTranslator(baidu.LLMConfig{AppID: "app", APIKey: "key", BaseURL: upstream.URL, ModelType: provider})
 					}
 					if err != nil {
 						t.Fatal(err)

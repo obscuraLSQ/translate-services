@@ -1,10 +1,10 @@
 # Architecture
 
-Last verified: 2026-11-17
+Last verified: 2026-11-19
 
 ## System Overview
 
-The executable loads `config.Config`, creates a structured logger and `server.Server`, then starts an Echo HTTP server. The server selects a `translation.TranslationService`, optionally enables Baidu quota fallback, applies per-provider Redis caching, and dispatches HTTP requests.
+The executable loads `config.Config`, creates a structured logger and `server.Server`, then starts an Echo HTTP server. `app.New` selects a `translation.TranslationService`, applies per-provider Redis caching and Baidu fallback, then main injects the assembled service into the HTTP server.
 
 ## Components
 
@@ -15,7 +15,7 @@ The executable loads `config.Config`, creates a structured logger and `server.Se
 | HTTP server | Echo routes, middleware, request validation, error mapping | `internal/server` | Implemented |
 | Translation contracts | Service/capability interfaces, response types, structural validation | `internal/translation` | Implemented |
 | Generic batch dispatch | Native batch or sequential single calls | `internal/service/batch.go` | Implemented |
-| Provider factory | Select provider and construct adapter | `internal/translator/factory.go` | Implemented |
+| App composition | Create providers/cache, assemble fallback and own cache lifecycle | `internal/app` | Implemented |
 | DeepLX adapter | JSON HTTP translation with retries and model support | `internal/provider/deeplx` | Implemented |
 | Baidu adapters | Signed form and API-key JSON requests, language mapping, throttling/limits | `internal/provider/baidu` | Implemented |
 | Baidu fallback | Nested general -> nmt -> llm routing, independent monthly machine-tier probes | `internal/provider/baidu/baidu_fallback.go` | Implemented |
@@ -24,7 +24,7 @@ The executable loads `config.Config`, creates a structured logger and `server.Se
 ## Data Flow
 
 1. `main` loads `config.yaml` (or `CONFIG_FILE`) and applies environment overrides.
-2. `server.New` creates the selected provider. With `baidu_fallback_enabled`, it nests two `BaiduFallbackService` instances: general text -> nmt -> llm. General, nmt and llm use separate adapter instances and cache decorators. Both machine-tier probes bypass Redis. Model-layer calls are pinned to `nmt` and `llm` even when request/configuration specifies another model; direct provider mode preserves model selection.
+2. `app.New` creates the selected provider and shared Redis connection. With `baidu_fallback_enabled`, it nests two `BaiduFallbackService` instances: general text -> nmt -> llm. General, nmt and llm use separate adapter instances and cache decorators. Both machine-tier probes bypass Redis. Model-layer calls are pinned to `nmt` and `llm` even when request/configuration specifies another model; direct provider mode preserves model selection.
 3. Echo middleware applies recovery, request IDs, a 2 MB body limit, timeout, request logging, and Prometheus instrumentation.
 4. `/translate_a/single` accepts Google-compatible GET query requests and POST JSON/form requests, validates `q`/`tl`, applies the configured model when needed, invokes the provider with a bounded context, and returns a `translation.Response`.
 5. Baidu adapters map upstream results into neutral segments and construct Google response objects only for single-route calls. `54004` trips the current machine tier and advances to the next tier. General text and nmt each track their own quota state. The first eligible real request next Beijing calendar month probes the exhausted tier without Redis; only valid translation results restore priority. A healthy higher tier prevents lower tiers from being called or probed until needed. Transient transport errors, provider timeouts and upstream 408/502/503/504 advance only the current request without changing quota state. Transient probes remain eligible for the next real request; quota and permanent probe failures defer another month. Request cancellation/deadline and other errors return directly. Final llm errors return without another circuit breaker.
@@ -33,9 +33,9 @@ The executable loads `config.Config`, creates a structured logger and `server.Se
 
 ## Interfaces And Contracts
 
-`translation.TranslationService` requires `Translate`, `TranslateWithModel`, `GetName`, and `IsAvailable`. Optional neutral text/batch, single-response normalization and cache-key-variant capabilities live alongside response types and structural validation in `internal/translation`, which imports only standard-library packages. `internal/service` depends only on these contracts; cache production code depends on contracts and generic orchestration, not provider implementations. `internal/provider/baidu` and `internal/provider/deeplx` each own their adapter implementation and settings. They depend on core contracts plus shared HTTP/language helpers; Baidu also uses generic batch orchestration. The provider factory and server composition root depend on these implementations.
+`translation.TranslationService` requires `Translate`, `TranslateWithModel`, `GetName`, and `IsAvailable`. Optional neutral text/batch, single-response normalization and cache-key-variant capabilities live alongside response types and structural validation in `internal/translation`, which imports only standard-library packages. `internal/service` depends only on these contracts; cache production code depends on contracts and generic orchestration, not provider implementations. `internal/provider/baidu` and `internal/provider/deeplx` each own their adapter implementation and settings. They depend on core contracts plus shared HTTP/language helpers; Baidu also uses generic batch orchestration. `internal/app` depends on providers, config and cache to assemble the service. `main` passes that service to `server.New`; missing service dependencies are errors, never implicit construction. The HTTP server does not import app or the provider factory.
 
-Temporary: `internal/translator` retains interface/type aliases and forwarding functions for source compatibility, and still owns the provider factory. `internal/server/batch.go` still applies Baidu cleaning and input limits because the existing aggregate HTTP handler uses those provider rules. Public HTTP JSON, configuration, routes and fallback policy are preserved. The optional internal batch capability now returns neutral BatchResult; its implementations must adopt that signature.
+Temporary: `internal/translator` retains interface/type aliases and forwarding functions for source compatibility, including aliases/forwarders to the app factory; it contains no factory implementation. `internal/server/batch.go` still applies Baidu cleaning and input limits because the existing aggregate HTTP handler uses those provider rules. Public HTTP JSON, configuration, routes and fallback policy are preserved. The optional internal batch capability now returns neutral BatchResult; its implementations must adopt that signature.
 
 The Google-compatible single-text contract is implemented by `GET` and `POST /translate_a/single`; support routes are `GET /healthz` and `GET /metrics`. Browser clients extract webpage text nodes and restore translations. Full HTML/file translation is outside scope: the simulated document response builders, `/translate_a/t` and `/translate_a/element.js` have been removed together with `internal/server/googlecompat`. Google response conversion remains at each provider's single-method boundary. Built-in batch paths, including sequential DeepLX calls, use neutral segments through orchestration, fallback, in-flight sharing and caching.
 
@@ -45,7 +45,7 @@ The optional batch interface is independent of the HTTP aggregation protocol: on
 
 ## Data And Storage
 
-The service has no local application database. Redis is optional and stores provider/model-aware translations with a default 72-hour TTL. Cache failures degrade to direct calls. Fallback circuit state is process-local and is not persisted across restarts or instances.
+The service has no local application database. Redis is optional and stores provider/model-aware translations with a default 72-hour TTL. Cache failures degrade to direct calls. Fallback circuit state is process-local and is not persisted across restarts or instances. App owns the single shared cache connection: `Services.Close` closes it once, and main invokes it after HTTP shutdown or HTTP startup failure. Cache decorators and the HTTP server do not close this connection. Redis initialization failures continue without caching.
 
 Baidu `recentBaiduCache` is a per-adapter in-flight request map, not a completed-result TTL cache. `beginFlight` registers or finds compatible calls; `finishFlight` publishes the result, closes a notification channel for all waiters, and deletes the current entry after normal success/error returns. Each caller receives a deep response copy.
 

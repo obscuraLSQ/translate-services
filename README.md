@@ -5,7 +5,7 @@
 ## 特性
 
 - **协议兼容**：复刻 Google Translate 请求/响应格式，可被常见浏览器插件或脚本直接调用。
-- **多提供商抽象**：通过 `internal/translator` 提供可插拔的翻译后端，目前内置 DeepLX 和百度翻译。
+- **多提供商抽象**：通过 `internal/app` 选择并装配翻译后端，目前内置 DeepLX 和百度翻译。
 - **稳健服务**：支持请求日志、超时、Body 限流、优雅停机与健康检查。
 - **监控可观测**：内建 `/metrics`，以 Prometheus 形式导出关键指标。
 
@@ -160,18 +160,21 @@ Redis 翻译缓存默认有效期为 3 天（`cache.ttl: "72h"`），缓存键�
 .
 ├── main.go                # 服务入口，加载配置并启动 Echo
 ├── internal/config        # 配置解析与校验
+├── internal/app           # 厂商实例创建、缓存包装、降级链与资源生命周期
 ├── internal/server        # Echo 服务、路由、中间件与 Handler
 ├── internal/translation   # 底层翻译契约、响应类型与结构校验（仅依赖标准库）
 ├── internal/service       # 通用批量编排：原生批量或逐条调用
 ├── internal/provider/baidu # 百度文本、NMT/LLM 与额度降级
 ├── internal/provider/deeplx # DeepLX HTTP 适配器
-└── internal/translator    # 服务工厂及迁移期兼容入口
+└── internal/translator    # 迁移期兼容别名与转发入口
 ```
+
+应用启动通过 `app.New` 创建完整翻译服务，再注入 `server.New`。HTTP 层不再创建厂商实例或连接 Redis；停机先停止 HTTP，再由 app 关闭共享缓存一次。
 
 ## 开发与测试
 
 - 运行单元测试：`go test ./...`
-- 自定义翻译提供商实现 `internal/translation.TranslationService`，可选实现返回中立结果的 `TextTranslationService`（顺序逐条编排）或 `BatchTranslationService`（原生批量）；在 `internal/translator` 工厂中增加构造分支。只有旧单条契约的提供商保留兼容适配。
+- 自定义翻译提供商实现 `internal/translation.TranslationService`，可选实现返回中立结果的 `TextTranslationService`（顺序逐条编排）或 `BatchTranslationService`（原生批量）；在 `internal/app` 工厂中增加构造分支。只有旧单条契约的提供商保留兼容适配。
 - 提交前请确保 `go fmt ./...`、`go vet ./...` 能顺利通过，以维持代码质量。
 
 ## 部署建议

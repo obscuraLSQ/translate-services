@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/obscuraLSQ/translate-services/internal/app"
 	"github.com/obscuraLSQ/translate-services/internal/config"
 	"github.com/obscuraLSQ/translate-services/internal/logging"
 	"github.com/obscuraLSQ/translate-services/internal/server"
@@ -50,8 +51,18 @@ func main() {
 		Bool("custom_base_url", cfg.Translation.BaseURL != "").
 		Msg("配置加载成功")
 
-	srv, err := server.New(cfg, logger, nil)
+	services, err := app.New(cfg, logger)
 	if err != nil {
+		logger.Fatal().Err(err).Msg("创建应用依赖失败")
+	}
+	defer func() {
+		if err := services.Close(); err != nil {
+			logger.Error().Err(err).Msg("关闭应用依赖失败")
+		}
+	}()
+	srv, err := server.New(cfg, logger, &server.Dependencies{TranslationService: services.TranslationService})
+	if err != nil {
+		_ = services.Close()
 		logger.Fatal().Err(err).Msg("创建服务器失败")
 	}
 
@@ -66,6 +77,7 @@ func main() {
 	select {
 	case err := <-serverErr:
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			_ = services.Close()
 			logger.Fatal().Err(err).Msg("服务器运行失败")
 		}
 	case <-ctx.Done():

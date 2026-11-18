@@ -14,11 +14,8 @@ import (
 	"github.com/labstack/echo/v4/middleware"
 	"github.com/rs/zerolog"
 
-	"github.com/obscuraLSQ/translate-services/internal/cache"
 	"github.com/obscuraLSQ/translate-services/internal/config"
-	"github.com/obscuraLSQ/translate-services/internal/provider/baidu"
 	"github.com/obscuraLSQ/translate-services/internal/translation"
-	"github.com/obscuraLSQ/translate-services/internal/translator"
 )
 
 // Server 服务器结构 (封装翻译服务喵～)
@@ -28,7 +25,6 @@ type Server struct {
 	config             *config.Config
 	logger             *zerolog.Logger
 	startedAt          time.Time
-	cache              cache.Cache // 可选的缓存实例
 }
 
 type Dependencies struct {
@@ -54,66 +50,10 @@ func New(cfg *config.Config, logger *zerolog.Logger, deps *Dependencies) (*Serve
 		logger = &nop
 	}
 
-	service, err := selectTranslationService(cfg, deps)
-	if err != nil {
-		return nil, err
+	if deps == nil || deps.TranslationService == nil {
+		return nil, errors.New("translation service is required; assemble it in internal/app")
 	}
-	fallback, err := selectBaiduFallback(cfg, deps)
-	if err != nil {
-		return nil, err
-	}
-
-	if !service.IsAvailable() {
-		logger.Warn().Msg("翻译服务不可用，请检查 API 密钥")
-	} else {
-		logger.Info().Str("provider", service.GetName()).Msg("翻译服务初始化完成")
-	}
-
-	// 初始化缓存（如果启用）
-	var cacheInstance cache.Cache
-	if cfg.Cache.Enabled {
-		redisCache, err := cache.NewRedisCache(cache.RedisConfig{
-			Addr:         cfg.Cache.Addr,
-			Password:     cfg.Cache.Password,
-			DB:           cfg.Cache.DB,
-			PoolSize:     cfg.Cache.GetPoolSize(),
-			DialTimeout:  cfg.Cache.GetDialTimeout(),
-			ReadTimeout:  cfg.Cache.GetReadTimeout(),
-			WriteTimeout: cfg.Cache.GetWriteTimeout(),
-		})
-		if err != nil {
-			// 缓存连接失败，记录警告但继续运行（优雅降级）
-			logger.Warn().Err(err).Msg("Redis 缓存连接失败，将以无缓存模式运行")
-		} else {
-			cacheInstance = redisCache
-			logger.Info().
-				Str("addr", cfg.Cache.Addr).
-				Dur("ttl", cfg.Cache.GetTTL()).
-				Msg("Redis 缓存初始化完成")
-		}
-	}
-	withCache := func(provider translation.TranslationService) translation.TranslationService {
-		if cacheInstance == nil {
-			return provider
-		}
-		return cache.NewCachedTranslationService(provider, cacheInstance, cache.CachedServiceConfig{
-			TTL:     cfg.Cache.GetTTL(),
-			Enabled: true,
-		}, cache.WithLogger(logger))
-	}
-	if fallback != nil {
-		// 每层独立缓存；通用文本和 nmt 的月度探测均使用未缓存实例。
-		service, err = newBaiduFallbackChain(service, fallback, withCache)
-		if err != nil {
-			if cacheInstance != nil {
-				_ = cacheInstance.Close()
-			}
-			return nil, err
-		}
-		logger.Info().Str("provider", service.GetName()).Msg("百度额度降级已启用")
-	} else {
-		service = withCache(service)
-	}
+	service := deps.TranslationService
 
 	e := echo.New()
 
@@ -123,87 +63,12 @@ func New(cfg *config.Config, logger *zerolog.Logger, deps *Dependencies) (*Serve
 		config:             cfg,
 		logger:             logger,
 		startedAt:          time.Now(),
-		cache:              cacheInstance,
 	}
 
 	s.configureMiddleware()
 	s.registerRoutes()
 
 	return s, nil
-}
-
-type baiduFallbackServices struct {
-	nmt translation.TranslationService
-	llm translation.TranslationService
-}
-
-func newBaiduFallbackChain(primary translation.TranslationService, tiers *baiduFallbackServices, withCache func(translation.TranslationService) translation.TranslationService) (*baidu.BaiduFallbackService, error) {
-	nmt, err := baidu.NewBaiduNMTFallbackService(withCache(tiers.nmt), tiers.nmt, withCache(tiers.llm))
-	if err != nil {
-		return nil, err
-	}
-	return baidu.NewBaiduFallbackService(withCache(primary), primary, nmt)
-}
-
-func selectBaiduFallback(cfg *config.Config, deps *Dependencies) (*baiduFallbackServices, error) {
-	if cfg.Translation.BaiduFallbackEnabled && (deps == nil || deps.TranslationService == nil) {
-		if !strings.EqualFold(cfg.Translation.ServiceType, string(translator.ServiceTypeBaidu)) {
-			return nil, errors.New("百度降级仅支持 service_type=baidu")
-		}
-		modelConfig := baidu.LLMConfig{
-			AppID:     cfg.Translation.BaiduLLM.AppID,
-			APIKey:    cfg.Translation.BaiduLLM.APIKey,
-			BaseURL:   cfg.Translation.BaiduLLM.BaseURL,
-			ModelType: "nmt",
-			Reference: cfg.Translation.BaiduLLM.Reference,
-		}
-		nmt, err := baidu.NewBaiduLLMTranslator(modelConfig)
-		if err != nil {
-			return nil, err
-		}
-		modelConfig.ModelType = "llm"
-		llm, err := baidu.NewBaiduLLMTranslator(modelConfig)
-		if err != nil {
-			return nil, err
-		}
-		return &baiduFallbackServices{nmt: nmt, llm: llm}, nil
-	}
-	return nil, nil
-}
-
-// selectTranslationService 选择翻译服务，参数: 配置和测试依赖，返回: 翻译服务实例或错误
-func selectTranslationService(cfg *config.Config, deps *Dependencies) (translation.TranslationService, error) {
-	if deps != nil && deps.TranslationService != nil {
-		return deps.TranslationService, nil
-	}
-
-	factory := translator.NewFactory()
-	serviceType := cfg.Translation.ServiceType
-	if strings.TrimSpace(serviceType) == "" {
-		serviceType = string(translator.ServiceTypeDeepLX)
-	}
-	service, err := factory.CreateService(
-		translator.ServiceType(strings.ToLower(serviceType)),
-		&translator.TranslationServiceConfig{
-			APIKey:  cfg.Translation.APIKey,
-			BaseURL: cfg.Translation.BaseURL,
-			Timeout: cfg.Translation.Timeout,
-			Baidu: baidu.Config{
-				AppID: cfg.Translation.Baidu.AppID, AppKey: cfg.Translation.Baidu.AppKey,
-				NeedIntervene: cfg.Translation.Baidu.NeedIntervene,
-			},
-			BaiduLLM: baidu.LLMConfig{
-				AppID:     cfg.Translation.BaiduLLM.AppID,
-				APIKey:    cfg.Translation.BaiduLLM.APIKey,
-				BaseURL:   cfg.Translation.BaiduLLM.BaseURL,
-				ModelType: cfg.Translation.BaiduLLM.ModelType,
-				Reference: cfg.Translation.BaiduLLM.Reference},
-		},
-	)
-	if err != nil {
-		return nil, err
-	}
-	return service, nil
 }
 
 // Start 启动服务器，参数: 监听地址字符串，返回: 启动失败的错误
@@ -213,14 +78,6 @@ func (s *Server) Start(addr string) error {
 
 // Shutdown 优雅关闭服务器，参数: 上下文，用于超时控制，返回: 关闭时的错误
 func (s *Server) Shutdown(ctx context.Context) error {
-	// 关闭缓存连接
-	if s.cache != nil {
-		if err := s.cache.Close(); err != nil {
-			s.logger.Warn().Err(err).Msg("关闭缓存连接失败")
-		} else {
-			s.logger.Info().Msg("缓存连接已关闭")
-		}
-	}
 	return s.echo.Shutdown(ctx)
 }
 
