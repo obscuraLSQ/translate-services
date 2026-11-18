@@ -21,6 +21,13 @@ type BatchTranslationService interface {
 	TranslateBatch(context.Context, []string, string, string, string) (*BatchResult, error)
 }
 
+// BatchPreparer optionally applies provider-specific cleaning and input limits.
+// It must preserve node count/order; blank output nodes are returned locally by HTTP.
+// Preparation must be deterministic and idempotent, without upstream calls.
+type BatchPreparer interface {
+	PrepareBatch([]string) ([]string, error)
+}
+
 // TextTranslationService exposes one input without a Google response conversion.
 // Sentence splitting is allowed; callers normalize within this input node.
 type TextTranslationService interface {

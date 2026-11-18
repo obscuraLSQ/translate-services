@@ -11,6 +11,7 @@ import (
 
 	"github.com/obscuraLSQ/translate-services/internal/cache"
 	"github.com/obscuraLSQ/translate-services/internal/config"
+	"github.com/obscuraLSQ/translate-services/internal/provider/baidu"
 	"github.com/obscuraLSQ/translate-services/internal/translation"
 	"github.com/obscuraLSQ/translate-services/internal/translator"
 	"github.com/prometheus/client_golang/prometheus"
@@ -33,6 +34,11 @@ func (p *batchTestProvider) TranslateWithModel(_ context.Context, q, sl, tl stri
 }
 func (p *batchTestProvider) GetName() string { return p.name }
 func (*batchTestProvider) IsAvailable() bool { return true }
+
+// This fixture models Baidu policy explicitly; the HTTP handler has no provider rules.
+func (*batchTestProvider) PrepareBatch(texts []string) ([]string, error) {
+	return (&baidu.BaiduTranslator{}).PrepareBatch(texts)
+}
 func (p *batchTestProvider) TranslateBatch(ctx context.Context, texts []string, sl, tl, model string) (*translation.BatchResult, error) {
 	response, err := p.TranslateWithModel(ctx, strings.Join(texts, "\n"), sl, tl, []string{"t"}, model)
 	if err != nil || response == nil {

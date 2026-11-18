@@ -10,6 +10,7 @@ Last verified: 2026-11-19
 - `internal/app` owns provider creation, per-tier cache wrapping and fallback assembly. `main` injects the ready service into HTTP and closes the shared cache after HTTP shutdown. Factory aliases preserve existing translator callers.
 - `internal/server` exposes Google-compatible single-text and KISS batch routes, health and metrics endpoints; optional Bearer auth follows CORS preflight. Document and element-script routes plus simulated response builders have been removed; clients own webpage node extraction and restoration.
 - Batch dispatch uses neutral `BatchResult/Segment` through Baidu aggregation, DeepLX sequential calls, fallback and cache; built-in KISS paths bypass Google `Response`. Strict multi-node counts/no partial results remain. Legacy single-only providers retain an explicit compatibility adapter.
+- Batch HTTP code depends only on contracts/orchestration: optional BatchPreparer forwards through cache/fallback; Baidu owns cleaning/limits, while DeepLX keeps original nonblank texts.
 - Baidu cleaning preserves English source hints and maps other hints to `auto`; adapters pace at 10 QPS and merge in-flight duplicate requests.
 - Optional quota fallback advances text -> fixed `nmt` -> fixed `llm`. Text/NMT probe uncached next Beijing month; valid results restore priority. Transient failures use the next tier without tripping quota circuits.
 - Redis wrappers cache/coalesce through bounded asynchronous writes. Neutral batches use `batch-v2-`; old batch entries expire normally. Single caching is unchanged. Circuit/in-flight state is process-local.
@@ -26,9 +27,9 @@ Last verified: 2026-11-19
 
 ## Known Issues
 
-- In-flight merging and monthly circuit state are process-local; restarts or multiple instances can retry exhausted tiers. Count checks cannot prove semantic completeness/order. Batch cleaning excludes empty nodes and caps joined input at 2,000 characters/6,000 bytes.
+- In-flight merging and monthly circuit state are process-local; restarts or multiple instances can retry exhausted tiers. Count checks cannot prove semantic completeness/order. Baidu batch cleaning excludes empty nodes and caps joined input at 2,000 characters/6,000 bytes.
 - Rate limiting remains a deployment concern.
-- Batch HTTP cleaning/limits remain Baidu-oriented; DeepLX still returns original text on upstream failure. Generic batch dispatch cannot identify that as a provider error.
+- DeepLX still returns original text on upstream failure. Generic batch dispatch cannot identify that as a provider error.
 - Cache lifecycle and two-page diagrams: [BAIDU_CACHE_LIFECYCLE.md](BAIDU_CACHE_LIFECYCLE.md). In-flight records and Redis completed translations have separate lifetimes.
 
 ## Active Entry Points

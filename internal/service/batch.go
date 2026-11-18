@@ -8,7 +8,7 @@ import (
 )
 
 // TranslateBatch 优先调用可选批量能力，否则顺序逐条翻译；失败不返回部分结果。
-// texts 不得包含空白节点；HTTP 层负责清洗、过滤空节点和限制总大小。
+// texts 不得包含空白节点；HTTP 层通过可选 BatchPreparer 使用厂商策略，再过滤空节点。
 func TranslateBatch(ctx context.Context, service translation.TranslationService, texts []string, sl, tl, model string) (*translation.BatchResult, error) {
 	if ctx == nil {
 		ctx = context.Background()

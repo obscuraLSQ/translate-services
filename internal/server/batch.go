@@ -2,14 +2,14 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/labstack/echo/v4"
-	"github.com/obscuraLSQ/translate-services/internal/provider/baidu"
 	translationservice "github.com/obscuraLSQ/translate-services/internal/service"
+	"github.com/obscuraLSQ/translate-services/internal/translation"
 )
 
 // 使用 KISS Translator 自定义接口的默认聚合协议，数组下标就是批内 ID。
@@ -41,20 +41,22 @@ func (s *Server) translateBatchHandler(c echo.Context) error {
 		return BadRequest(c, ErrCodeInvalidRequest, "texts must be nonempty and to must be a target language")
 	}
 
+	prepared, err := translationservice.PrepareBatch(s.translationService, request.Texts)
+	if err != nil {
+		if errors.Is(err, translation.ErrBatchResult) {
+			return BadGatewayWithDetails(c, ErrCodeTranslationFailed, "batch preparation failed", err.Error())
+		}
+		return BadRequest(c, ErrCodeInvalidRequest, err.Error())
+	}
 	results := make([]batchTranslation, len(request.Texts))
 	texts := make([]string, 0, len(request.Texts))
 	positions := make([]int, 0, len(request.Texts))
-	for i, text := range request.Texts {
-		results[i] = batchTranslation{Text: text, Src: request.From}
-		normalized := baidu.NormalizeBatchText(text)
-		if normalized != "" {
+	for i, text := range prepared {
+		results[i] = batchTranslation{Text: request.Texts[i], Src: request.From}
+		if strings.TrimSpace(text) != "" {
 			positions = append(positions, i)
-			texts = append(texts, normalized)
+			texts = append(texts, text)
 		}
-	}
-	q := strings.Join(texts, "\n")
-	if utf8.RuneCountInString(q) > baidu.MaxQueryChars || len(q) > baidu.MaxQueryBytes {
-		return BadRequest(c, ErrCodeInvalidRequest, "batch exceeds 2000 characters or 6000 bytes; reduce plugin batch size")
 	}
 	if len(texts) == 0 {
 		return c.JSON(http.StatusOK, results)

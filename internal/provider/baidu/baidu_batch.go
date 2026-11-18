@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/obscuraLSQ/translate-services/internal/translation"
 )
@@ -24,10 +25,42 @@ func (b *BaiduLLMTranslator) TranslateBatch(ctx context.Context, texts []string,
 	return translateBaiduBatch(ctx, b, texts, sl, tl, model)
 }
 
+func (*BaiduTranslator) PrepareBatch(texts []string) ([]string, error) {
+	return prepareBaiduBatch(texts)
+}
+
+func (*BaiduLLMTranslator) PrepareBatch(texts []string) ([]string, error) {
+	return prepareBaiduBatch(texts)
+}
+
+func (*BaiduFallbackService) PrepareBatch(texts []string) ([]string, error) {
+	return prepareBaiduBatch(texts)
+}
+
+func prepareBaiduBatch(texts []string) ([]string, error) {
+	prepared := make([]string, len(texts))
+	var nonempty []string
+	for i, text := range texts {
+		prepared[i] = NormalizeBatchText(text)
+		if prepared[i] != "" {
+			nonempty = append(nonempty, prepared[i])
+		}
+	}
+	q := strings.Join(nonempty, "\n")
+	if utf8.RuneCountInString(q) > MaxQueryChars || len(q) > MaxQueryBytes {
+		return nil, fmt.Errorf("batch exceeds %d characters or %d bytes; reduce plugin batch size", MaxQueryChars, MaxQueryBytes)
+	}
+	return prepared, nil
+}
+
 // translateBaiduBatch 保留百度的换行聚合；失败整批返回，不再拆成单条重试。
 func translateBaiduBatch(ctx context.Context, service translation.TextTranslationService, texts []string, sl, tl, model string) (*translation.BatchResult, error) {
 	if ctx == nil {
 		ctx = context.Background()
+	}
+	texts, err := prepareBaiduBatch(texts)
+	if err != nil {
+		return nil, err
 	}
 	if err := translation.ValidateBatchInput(ctx, texts); err != nil {
 		return nil, err

@@ -90,7 +90,7 @@ Hook 不拼接待译节点，也不构造 `segments`。后端聚合链路直接�
 
 Hook 无法仅凭一个节点识别“划词”或“单节点聚合”。划词若复用开启聚合的配置，且插件仍传入 `useBatchFetch=true`，会走单节点批量请求；若要求划词固定走 Google 路由，应为划词选用关闭聚合的接口配置。
 
-聚合请求仍受百度 2,000 Unicode 字符/6,000 字节限制，超限时应在 KISS 中减小批次。清洗后为空的节点会原样回填，因此 Response Hook 允许批量结果为原始空白，不把它误判为上游空译文。
+使用百度时，聚合请求仍受 2,000 Unicode 字符/6,000 字节限制，超限时应在 KISS 中减小批次；DeepLX 不套用百度清洗和大小限制，非空白节点按原文提交。空白及百度清洗后为空的节点会原样回填，因此 Response Hook 允许批量结果为原始空白，不把它误判为上游空译文。
 
 核对依据：[自定义接口文档](https://github.com/fishjar/kiss-translator/blob/a1279f2517bd478ef1dd93b941f9177094486cd4/custom-api_v2.md)、[Hook 参数源码](https://github.com/fishjar/kiss-translator/blob/a1279f2517bd478ef1dd93b941f9177094486cd4/src/apis/trans.js)。该版本 Response Hook 未传入 `useBatchFetch`，因此按响应结构选择解析方式。
 

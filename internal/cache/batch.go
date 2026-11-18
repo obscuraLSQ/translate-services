@@ -8,6 +8,11 @@ import (
 	"github.com/obscuraLSQ/translate-services/internal/translation"
 )
 
+// PrepareBatch forwards provider policy without reading or writing cache entries.
+func (c *CachedTranslationService) PrepareBatch(texts []string) ([]string, error) {
+	return translationservice.PrepareBatch(c.service, texts)
+}
+
 // TranslateBatch 使用独立命名空间保存完整分段，避免单条缓存扁平化结果。
 func (c *CachedTranslationService) TranslateBatch(ctx context.Context, texts []string, sl, tl, model string) (*translation.BatchResult, error) {
 	if !c.enabled || c.cache == nil {
