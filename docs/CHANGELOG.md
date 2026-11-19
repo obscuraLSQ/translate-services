@@ -6,6 +6,8 @@ This file records concise, meaningful changes. It is not a session transcript.
 
 ### Changed
 
+- Remove translation content and sensitive request details from logs at all levels. Add request correlation, completion counts/timing, per-provider responses, cache hit/miss and fallback/probe events; log error categories/numeric codes instead of raw upstream errors. Local regressions cover single/batch success, invalid counts, errors, panic, cache and quota fallback without paid API calls.
+
 - Remove Baidu imports/policy from the KISS batch Handler. Optional BatchPreparer lets providers own cleaning/limits; cache and Baidu fallback forward the capability, preserving original empty-node positions. DeepLX receives original nonblank text without Baidu's aggregate caps. Direct Baidu batch calls also normalize/validate before upstream. Local regressions cover limits, cache/fallback, empty-node mapping and protocol stability.
 
 - Move provider factory, Redis setup/cache decorators and Baidu fallback-chain assembly into `internal/app`. Main injects the assembled service into HTTP and closes the shared cache after HTTP shutdown. Server requires a supplied service; translator factory/config names remain compatibility aliases. Preserve protocols, independent tier caches and uncached monthly probes; local composition/lifecycle and HTTP regressions verify the boundary.

@@ -19,6 +19,8 @@ type baiduHTTPStatusError struct {
 	body       string
 }
 
+func (e *baiduHTTPStatusError) LogHTTPStatus() int { return e.statusCode }
+
 func (e *baiduHTTPStatusError) Error() string {
 	return fmt.Sprintf("百度翻译返回 HTTP %d: %s", e.statusCode, e.body)
 }

@@ -16,6 +16,7 @@ import (
 
 	"github.com/obscuraLSQ/translate-services/internal/httpclient"
 	"github.com/obscuraLSQ/translate-services/internal/langutil"
+	"github.com/obscuraLSQ/translate-services/internal/logging"
 	"github.com/obscuraLSQ/translate-services/internal/translation"
 )
 
@@ -68,6 +69,8 @@ type BaiduAPIError struct {
 	Code    int
 	Message string
 }
+
+func (e *BaiduAPIError) LogErrorCode() int { return e.Code }
 
 func (e *BaiduAPIError) Error() string {
 	return fmt.Sprintf("百度翻译失败 (%d): %s", e.Code, e.Message)
@@ -181,7 +184,15 @@ func (b *BaiduTranslator) TranslateText(ctx context.Context, q, sl, tl, _ string
 }
 
 // translateDirect 直接调百度并构造 response，不参与 singleflight。
-func (b *BaiduTranslator) translateDirect(ctx context.Context, q, sl, tl string) (*translation.BatchResult, error) {
+func (b *BaiduTranslator) translateDirect(ctx context.Context, q, sl, tl string) (response *translation.BatchResult, err error) {
+	started := time.Now()
+	defer func() {
+		count := 0
+		if response != nil {
+			count = len(response.Segments)
+		}
+		logging.UpstreamResult(ctx, "Baidu", "", utf8.RuneCountInString(q), count, started, err)
+	}()
 	data, err := b.translate(ctx, q, sl, tl)
 	if err != nil {
 		return nil, err

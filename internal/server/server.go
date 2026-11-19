@@ -15,6 +15,7 @@ import (
 	"github.com/rs/zerolog"
 
 	"github.com/obscuraLSQ/translate-services/internal/config"
+	"github.com/obscuraLSQ/translate-services/internal/logging"
 	"github.com/obscuraLSQ/translate-services/internal/translation"
 )
 
@@ -83,7 +84,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 
 // translateHandler 处理翻译请求，参数: Echo 上下文，返回: 处理结果的错误
 func (s *Server) translateHandler(c echo.Context) error {
-	clientIP := c.RealIP()
+	started := time.Now()
 	payload, err := s.decodeTranslateRequest(c)
 	if err != nil {
 		if errors.Is(err, echo.ErrStatusRequestEntityTooLarge) {
@@ -121,19 +122,6 @@ func (s *Server) translateHandler(c echo.Context) error {
 		dt = []string{"t"}
 	}
 
-	// 调试日志：记录请求参数
-	logEvent := s.logger.Debug().
-		Str("handler", "translate_single").
-		Str("ip", clientIP).
-		Str("sl", sl).
-		Str("tl", tl).
-		Int("dt_count", len(dt))
-
-	if model != "" {
-		logEvent.Str("model", model)
-	}
-	logEvent.Msg("收到翻译请求")
-
 	// 调用真实的翻译服务 (浮浮酱的核心改进喵～)，为外部调用增加超时
 	requestTimeout := time.Duration(s.config.Server.GetRequestTimeout()) * time.Second
 	ctx, cancel := context.WithTimeout(c.Request().Context(), requestTimeout)
@@ -149,57 +137,32 @@ func (s *Server) translateHandler(c echo.Context) error {
 	}
 
 	if err != nil {
-		s.logger.Warn().
-			Err(err).
-			Str("handler", "translate_single").
-			Str("ip", clientIP).
-			Str("requested_tl", tl).
-			Str("orig_summary", summarizeOriginalText(q)).
+		s.translationLog(c, logging.ErrorFields(s.logger.Warn(), err), "translate_single", sl, tl, model, started).
+			Int("input_chars", utf8.RuneCountInString(q)).Int("status", http.StatusBadGateway).
 			Msg("翻译失败，返回上游错误")
 		return BadGatewayWithDetails(c, ErrCodeTranslationFailed, "translation service unavailable", err.Error())
 	}
 
 	if resp == nil {
-		s.logger.Error().
-			Str("handler", "translate_single").
-			Str("ip", clientIP).
+		s.translationLog(c, s.logger.Error(), "translate_single", sl, tl, model, started).
+			Str("error_kind", "empty_response").Int("status", http.StatusBadGateway).
 			Msg("翻译返回为空")
 		return BadGatewayWithDetails(c, ErrCodeServiceUnavailable, "translation service unavailable", "empty response from translation provider")
 	}
 	if normalizer, ok := s.translationService.(translation.SingleResponseNormalizer); ok {
 		resp, err = normalizer.NormalizeSingleResponse(resp, q)
 		if err != nil {
-			s.logger.Warn().Err(err).Str("handler", "translate_single").Msg("单条翻译结果无法归一化")
+			s.translationLog(c, logging.ErrorFields(s.logger.Warn(), err), "translate_single", sl, tl, model, started).
+				Int("input_chars", utf8.RuneCountInString(q)).Int("status", http.StatusBadGateway).Msg("单条翻译结果无法归一化")
 			return BadGatewayWithDetails(c, ErrCodeTranslationFailed, "translation service unavailable", err.Error())
 		}
 	}
 
-	// 请求成功日志（保持在 Info，默认可见）
-	if len(resp.Sentences) > 0 {
-		s.logger.Info().
-			Str("handler", "translate_single").
-			Str("ip", clientIP).
-			Str("requested_sl", sl).
-			Str("requested_tl", tl).
-			Str("detected_src", resp.Src).
-			Str("orig", resp.Sentences[0].Orig).
-			Str("trans", resp.Sentences[0].Trans).
-			Msg("翻译成功")
-	}
+	s.translationLog(c, s.logger.Info(), "translate_single", sl, tl, model, started).
+		Str("detected_src", logging.Label(resp.Src)).Int("input_chars", utf8.RuneCountInString(q)).
+		Int("returned_segments", len(resp.Sentences)).Int("status", http.StatusOK).Msg("翻译成功")
 
 	return c.JSON(http.StatusOK, resp)
-}
-
-// summarizeOriginalText 为失败日志生成有限长度的原文摘要，避免记录整段网页内容。
-func summarizeOriginalText(text string) string {
-	const maxRunes = 120
-
-	text = strings.Join(strings.Fields(text), " ")
-	runes := []rune(text)
-	if len(runes) <= maxRunes {
-		return text
-	}
-	return string(runes[:maxRunes]) + "…"
 }
 
 // healthHandler 健康检查，参数: Echo 上下文，返回: 处理结果的错误
@@ -212,10 +175,29 @@ func (s *Server) healthHandler(c echo.Context) error {
 
 // configureMiddleware 配置中间件，参数: 无（使用接收者），返回: 无
 func (s *Server) configureMiddleware() {
+	if s.logger == nil {
+		nop := zerolog.Nop()
+		s.logger = &nop
+	}
 	s.echo.HideBanner = true
 	s.echo.HidePort = true
-	s.echo.Use(middleware.Recover())
 	s.echo.Use(middleware.RequestID())
+	s.echo.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c echo.Context) error {
+			id := c.Response().Header().Get(echo.HeaderXRequestID)
+			c.Set("log_request_id", id)
+			logger := s.logger.With().Str("request_id", id).Logger()
+			c.SetRequest(c.Request().WithContext(logger.WithContext(c.Request().Context())))
+			return next(c)
+		}
+	})
+	s.echo.Use(middleware.RecoverWithConfig(middleware.RecoverConfig{
+		DisablePrintStack: true,
+		LogErrorFunc: func(c echo.Context, _ error, _ []byte) error {
+			logging.FromContext(c.Request().Context(), s.logger).Error().Str("error_kind", "panic").Msg("http_panic")
+			return echo.ErrInternalServerError
+		},
+	}))
 	// Authorization triggers a browser CORS preflight for KISS Translator.
 	// Handle the preflight before authentication, while the actual request
 	// still passes through accessControl below.
@@ -232,7 +214,6 @@ func (s *Server) configureMiddleware() {
 
 	s.echo.Use(middleware.RequestLoggerWithConfig(middleware.RequestLoggerConfig{
 		LogStatus:  true,
-		LogURI:     true,
 		LogMethod:  true,
 		LogLatency: true,
 		LogError:   true,
@@ -240,7 +221,7 @@ func (s *Server) configureMiddleware() {
 			var event *zerolog.Event
 			switch {
 			case v.Error != nil:
-				event = s.logger.Error().Err(v.Error)
+				event = logging.ErrorFields(s.logger.Error(), v.Error)
 			case v.Status >= http.StatusInternalServerError:
 				event = s.logger.Error()
 			case v.Status >= http.StatusBadRequest:
@@ -250,10 +231,10 @@ func (s *Server) configureMiddleware() {
 			}
 			event = event.
 				Str("method", v.Method).
-				Str("uri", v.URI).
-				Str("ip", c.RealIP()).
+				Str("route", safeRoute(c)).
+				Str("request_id", requestLogID(c)).
 				Int("status", v.Status).
-				Dur("latency", v.Latency)
+				Int64("duration_ms", v.Latency.Milliseconds())
 			event.Msg("http_request")
 			return nil
 		},

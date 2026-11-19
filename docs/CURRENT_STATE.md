@@ -1,6 +1,6 @@
 # Current State
 
-Last verified: 2026-11-19
+Last verified: 2026-11-20
 
 ## Implemented
 
@@ -9,6 +9,7 @@ Last verified: 2026-11-19
 - Baidu and DeepLX adapters/settings/tests live in `internal/provider/baidu` and `internal/provider/deeplx`. Shared HTTP client setup is in `internal/httpclient`; `internal/translator` retains compatibility aliases/forwarders.
 - `internal/app` owns provider creation, per-tier cache wrapping and fallback assembly. `main` injects the ready service into HTTP and closes the shared cache after HTTP shutdown. Factory aliases preserve existing translator callers.
 - `internal/server` exposes Google-compatible single-text and KISS batch routes, health and metrics endpoints; optional Bearer auth follows CORS preflight. Document and element-script routes plus simulated response builders have been removed; clients own webpage node extraction and restoration.
+- Logs exclude content, IPs, URLs, cache keys and raw errors; request IDs correlate counts/timing, providers, cache and fallback.
 - Batch dispatch uses neutral `BatchResult/Segment` through Baidu aggregation, DeepLX sequential calls, fallback and cache; built-in KISS paths bypass Google `Response`. Strict multi-node counts/no partial results remain. Legacy single-only providers retain an explicit compatibility adapter.
 - Batch HTTP code depends only on contracts/orchestration: optional BatchPreparer forwards through cache/fallback; Baidu owns cleaning/limits, while DeepLX keeps original nonblank texts.
 - Baidu cleaning preserves English source hints and maps other hints to `auto`; adapters pace at 10 QPS and merge in-flight duplicate requests.

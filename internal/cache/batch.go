@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/obscuraLSQ/translate-services/internal/logging"
 	translationservice "github.com/obscuraLSQ/translate-services/internal/service"
 	"github.com/obscuraLSQ/translate-services/internal/translation"
 )
@@ -34,9 +35,11 @@ func (c *CachedTranslationService) translateBatchCached(ctx context.Context, tex
 	if data, err := c.cache.Get(ctx, key); err == nil && len(data) > 0 {
 		var response translation.BatchResult
 		if json.Unmarshal(data, &response) == nil && translation.ValidateBatchResult(&response, len(texts)) == nil {
+			c.cacheResult(ctx, true, "batch", model)
 			return &response, nil, nil
 		}
 	}
+	c.cacheResult(ctx, false, "batch", model)
 	response, err := translationservice.TranslateBatch(ctx, c.service, texts, sl, tl, model)
 	if err != nil {
 		return nil, nil, err
@@ -46,10 +49,10 @@ func (c *CachedTranslationService) translateBatchCached(ctx context.Context, tex
 		return response, nil, nil
 	}
 	return response, func() {
-		writeCtx, cancel := context.WithTimeout(context.Background(), c.writeTimeout)
+		writeCtx, cancel := context.WithTimeout(logging.FromContext(ctx, c.logger).WithContext(context.Background()), c.writeTimeout)
 		defer cancel()
 		if err := c.cache.Set(writeCtx, key, data, c.ttl); err != nil {
-			c.logWarn().Err(err).Msg("batch cache write failed")
+			logging.ErrorFields(logging.FromContext(writeCtx, c.logger).Warn(), err).Msg("batch cache write failed")
 		}
 	}, nil
 }

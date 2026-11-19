@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/obscuraLSQ/translate-services/internal/logging"
 	"github.com/obscuraLSQ/translate-services/internal/translation"
 	"github.com/rs/zerolog"
 )
@@ -126,15 +127,8 @@ func (c *CachedTranslationService) translateSingleCached(ctx context.Context, q,
 	// 尝试从缓存获取
 	for _, variant := range variants {
 		key := c.keyGenerator.Generate(serviceName, variant.Text, variant.SourceLang, variant.TargetLang, variant.Model)
-		c.logDebug().
-			Str("cache_event", "lookup").
-			Str("key", key).
-			Str("source_lang", variant.SourceLang).
-			Str("target_lang", variant.TargetLang).
-			Str("variant", cacheVariantName(variant, sl, nil)).
-			Msg("redis cache lookup")
 		if cached, err := c.getFromCache(ctx, key); err == nil && cached != nil {
-			c.logDebug().Str("key", key).Str("service", serviceName).Msg("cache hit")
+			c.cacheResult(ctx, true, "single", model)
 			resp := c.buildResponseFromCache(cached)
 			if normalizer, ok := c.service.(translation.SingleResponseNormalizer); ok {
 				resp, err = normalizer.NormalizeSingleResponse(resp, q)
@@ -144,20 +138,8 @@ func (c *CachedTranslationService) translateSingleCached(ctx context.Context, q,
 			}
 			return resp, nil, nil
 		}
-		c.logDebug().
-			Str("cache_event", "miss").
-			Str("key", key).
-			Str("source_lang", variant.SourceLang).
-			Str("target_lang", variant.TargetLang).
-			Str("variant", cacheVariantName(variant, sl, nil)).
-			Msg("redis cache miss")
 	}
-
-	// 缓存未命中，调用翻译服务
-	c.logDebug().
-		Str("key", c.keyGenerator.Generate(serviceName, variants[0].Text, variants[0].SourceLang, variants[0].TargetLang, variants[0].Model)).
-		Str("service", serviceName).
-		Msg("cache miss, calling translation service")
+	c.cacheResult(ctx, false, "single", model)
 
 	resp, err := c.service.TranslateWithModel(ctx, q, sl, tl, dt, model)
 	if err != nil {
@@ -171,7 +153,7 @@ func (c *CachedTranslationService) translateSingleCached(ctx context.Context, q,
 	}
 
 	return resp, func() {
-		c.saveToCacheWithTimeout(serviceName, q, sl, tl, model, resp)
+		c.saveToCacheWithTimeout(ctx, serviceName, q, sl, tl, model, resp)
 	}, nil
 }
 
@@ -225,7 +207,7 @@ func (c *CachedTranslationService) IsAvailable() bool {
 func (c *CachedTranslationService) getFromCache(ctx context.Context, key string) (*CachedTranslation, error) {
 	data, err := c.cache.Get(ctx, key)
 	if err != nil {
-		c.logWarn().Err(err).Str("key", key).Msg("cache get failed")
+		logging.ErrorFields(logging.FromContext(ctx, c.logger).Warn(), err).Msg("cache get failed")
 		return nil, err
 	}
 	if data == nil {
@@ -234,13 +216,13 @@ func (c *CachedTranslationService) getFromCache(ctx context.Context, key string)
 
 	var cached CachedTranslation
 	if err := json.Unmarshal(data, &cached); err != nil {
-		c.logWarn().Err(err).Str("key", key).Msg("cache unmarshal failed, ignoring corrupted data")
+		logging.ErrorFields(logging.FromContext(ctx, c.logger).Warn(), err).Msg("cache unmarshal failed, ignoring corrupted data")
 		return nil, err
 	}
 
 	// 检查缓存版本兼容性
 	if cached.Version != CacheFormatVersion {
-		c.logDebug().
+		logging.FromContext(ctx, c.logger).Debug().
 			Int("cached_version", cached.Version).
 			Int("current_version", CacheFormatVersion).
 			Msg("cache version mismatch, ignoring old data")
@@ -252,21 +234,21 @@ func (c *CachedTranslationService) getFromCache(ctx context.Context, key string)
 
 // saveToCacheWithTimeout 带超时控制的缓存保存 (修复: 添加超时控制喵～)
 func (c *CachedTranslationService) saveToCacheWithTimeout(
+	parent context.Context,
 	serviceName, originalText, sourceLang, targetLang, model string,
 	resp *translation.Response,
 ) {
 	// 创建带超时的 context
-	ctx, cancel := context.WithTimeout(context.Background(), c.writeTimeout)
+	ctx, cancel := context.WithTimeout(logging.FromContext(parent, c.logger).WithContext(context.Background()), c.writeTimeout)
 	defer cancel()
 
 	for _, variant := range c.cacheKeyVariants(originalText, sourceLang, targetLang, model, resp) {
 		key := c.keyGenerator.Generate(serviceName, variant.Text, variant.SourceLang, variant.TargetLang, variant.Model)
 		c.saveToCache(ctx, key, originalText, sourceLang, targetLang, model, resp)
-		c.logDebug().
+		logging.FromContext(ctx, c.logger).Debug().
 			Str("cache_event", "write").
-			Str("key", key).
-			Str("source_lang", variant.SourceLang).
-			Str("target_lang", variant.TargetLang).
+			Str("source_lang", logging.Label(variant.SourceLang)).
+			Str("target_lang", logging.Label(variant.TargetLang)).
 			Str("variant", cacheVariantName(variant, sourceLang, resp)).
 			Msg("redis cache write scheduled")
 	}
@@ -297,23 +279,22 @@ func (c *CachedTranslationService) saveToCache(
 
 	data, err := json.Marshal(cached)
 	if err != nil {
-		c.logWarn().Err(err).Str("key", key).Msg("cache marshal failed")
+		logging.ErrorFields(logging.FromContext(ctx, c.logger).Warn(), err).Msg("cache marshal failed")
 		return
 	}
 
 	if err := c.cache.Set(ctx, key, data, c.ttl); err != nil {
 		// 检查是否为超时错误
 		if ctx.Err() == context.DeadlineExceeded {
-			c.logWarn().Str("key", key).Dur("timeout", c.writeTimeout).Msg("cache write timeout")
+			logging.FromContext(ctx, c.logger).Warn().Dur("timeout", c.writeTimeout).Msg("cache write timeout")
 		} else {
-			c.logWarn().Err(err).Str("key", key).Msg("cache set failed")
+			logging.ErrorFields(logging.FromContext(ctx, c.logger).Warn(), err).Msg("cache set failed")
 		}
 		return
 	}
 
-	c.logDebug().
-		Str("key", key).
-		Str("service", c.service.GetName()).
+	logging.FromContext(ctx, c.logger).Debug().
+		Str("provider", logging.Label(c.service.GetName())).
 		Dur("ttl", c.ttl).
 		Msg("cache saved")
 }
@@ -404,23 +385,8 @@ func (c *CachedTranslationService) Close() error {
 	return nil
 }
 
-// ========== 日志辅助方法 (统一日志处理喵～) ==========
-
-// nopLogger 空日志器（用于未注入 logger 时）
-var nopLogger = zerolog.Nop()
-
-// logDebug 返回 Debug 级别日志事件
-func (c *CachedTranslationService) logDebug() *zerolog.Event {
-	if c.logger != nil {
-		return c.logger.Debug()
-	}
-	return nopLogger.Debug()
-}
-
-// logWarn 返回 Warn 级别日志事件
-func (c *CachedTranslationService) logWarn() *zerolog.Event {
-	if c.logger != nil {
-		return c.logger.Warn()
-	}
-	return nopLogger.Warn()
+// cacheResult reports no text-derived key, input or output.
+func (c *CachedTranslationService) cacheResult(ctx context.Context, hit bool, mode, model string) {
+	logging.FromContext(ctx, c.logger).Info().Str("provider", logging.Label(c.service.GetName())).
+		Str("model", logging.Label(model)).Str("mode", mode).Bool("cache_hit", hit).Msg("translation_cache")
 }

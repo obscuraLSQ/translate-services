@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/obscuraLSQ/translate-services/internal/logging"
 	"github.com/obscuraLSQ/translate-services/internal/translation"
 )
 
@@ -30,8 +31,10 @@ func withFlight[T any](c *CachedTranslationService, flights map[string]*cacheFli
 	c.flightMu.Lock()
 	if flight, ok := flights[key]; ok {
 		c.flightMu.Unlock()
+		logging.FromContext(ctx, c.logger).Debug().Bool("shared_flight", true).Msg("translation_shared_flight")
 		select {
 		case <-flight.done:
+			logging.FromContext(ctx, c.logger).Debug().Bool("coalesced", true).Msg("translation_shared")
 			return clone(flight.response), flight.err
 		case <-ctx.Done():
 			return nil, ctx.Err()

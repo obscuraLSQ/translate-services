@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/labstack/echo/v4"
+	"github.com/obscuraLSQ/translate-services/internal/logging"
 	translationservice "github.com/obscuraLSQ/translate-services/internal/service"
 	"github.com/obscuraLSQ/translate-services/internal/translation"
 )
@@ -25,6 +26,7 @@ type batchTranslation struct {
 }
 
 func (s *Server) translateBatchHandler(c echo.Context) error {
+	started := time.Now()
 	if !strings.HasPrefix(strings.ToLower(c.Request().Header.Get(echo.HeaderContentType)), echo.MIMEApplicationJSON) {
 		return BadRequest(c, ErrCodeInvalidRequest, "batch requires application/json")
 	}
@@ -43,6 +45,12 @@ func (s *Server) translateBatchHandler(c echo.Context) error {
 
 	prepared, err := translationservice.PrepareBatch(s.translationService, request.Texts)
 	if err != nil {
+		status := http.StatusBadRequest
+		if errors.Is(err, translation.ErrBatchResult) {
+			status = http.StatusBadGateway
+		}
+		s.translationLog(c, logging.ErrorFields(s.logger.Warn(), err), "translate_batch", request.From, request.To, s.config.Translation.Model, started).
+			Int("original_segments", len(request.Texts)).Int("status", status).Msg("批量准备失败")
 		if errors.Is(err, translation.ErrBatchResult) {
 			return BadGatewayWithDetails(c, ErrCodeTranslationFailed, "batch preparation failed", err.Error())
 		}
@@ -59,6 +67,7 @@ func (s *Server) translateBatchHandler(c echo.Context) error {
 		}
 	}
 	if len(texts) == 0 {
+		s.logBatchSuccess(c, request, texts, 0, "", started)
 		return c.JSON(http.StatusOK, results)
 	}
 
@@ -66,11 +75,22 @@ func (s *Server) translateBatchHandler(c echo.Context) error {
 	defer cancel()
 	response, err := translationservice.TranslateBatch(ctx, s.translationService, texts, request.From, request.To, s.config.Translation.Model)
 	if err != nil {
-		s.logger.Warn().Err(err).Str("handler", "translate_batch").Int("segments", len(texts)).Msg("批量翻译失败")
+		s.translationLog(c, logging.ErrorFields(s.logger.Warn(), err), "translate_batch", request.From, request.To, s.config.Translation.Model, started).
+			Int("original_segments", len(request.Texts)).Int("submitted_segments", len(texts)).
+			Int("input_chars", countBatchChars(texts)).Int("status", http.StatusBadGateway).Msg("批量翻译失败")
 		return BadGatewayWithDetails(c, ErrCodeTranslationFailed, "batch translation failed", err.Error())
 	}
 	for i, position := range positions {
 		results[position] = batchTranslation{Text: response.Segments[i].Text, Src: response.SourceLang}
 	}
+	s.logBatchSuccess(c, request, texts, len(response.Segments), response.SourceLang, started)
 	return c.JSON(http.StatusOK, results)
+}
+
+func (s *Server) logBatchSuccess(c echo.Context, request batchRequest, texts []string, returned int, source string, started time.Time) {
+	s.translationLog(c, s.logger.Info(), "translate_batch", request.From, request.To, s.config.Translation.Model, started).
+		Str("detected_src", logging.Label(source)).Int("original_segments", len(request.Texts)).
+		Int("submitted_segments", len(texts)).Int("returned_segments", returned).
+		Int("output_segments", len(request.Texts)).Int("local_segments", len(request.Texts)-len(texts)).
+		Int("input_chars", countBatchChars(texts)).Int("status", http.StatusOK).Msg("批量翻译成功")
 }

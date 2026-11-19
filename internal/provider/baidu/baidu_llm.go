@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/obscuraLSQ/translate-services/internal/httpclient"
-	"log"
 	"net/http"
 	"strings"
+	"time"
+	"unicode/utf8"
 
+	"github.com/obscuraLSQ/translate-services/internal/httpclient"
+	"github.com/obscuraLSQ/translate-services/internal/logging"
 	"github.com/obscuraLSQ/translate-services/internal/translation"
 )
 
@@ -88,7 +90,15 @@ func (b *BaiduLLMTranslator) TranslateText(ctx context.Context, q, sl, tl, model
 	return translation.CloneBatchResult(response), nil
 }
 
-func (b *BaiduLLMTranslator) translateDirect(ctx context.Context, q, sl, tl, model string) (*translation.BatchResult, error) {
+func (b *BaiduLLMTranslator) translateDirect(ctx context.Context, q, sl, tl, model string) (response *translation.BatchResult, err error) {
+	started := time.Now()
+	defer func() {
+		count := 0
+		if response != nil {
+			count = len(response.Segments)
+		}
+		logging.UpstreamResult(ctx, "BaiduLLM", model, utf8.RuneCountInString(q), count, started, err)
+	}()
 	params := newBaiduTranslationParams(q, sl, tl)
 	payload := map[string]string{"appid": b.config.AppID, "q": params.Q, "from": params.From, "to": params.To}
 	if model = strings.TrimSpace(model); model == "" {
@@ -104,10 +114,6 @@ func (b *BaiduLLMTranslator) translateDirect(ctx context.Context, q, sl, tl, mod
 	if err != nil {
 		return nil, fmt.Errorf("编码百度大模型翻译请求失败: %w", err)
 	}
-	// 发送前记录脱敏诊断字段，便于核对运行时配置；不记录 API Key 和原文。
-	log.Printf("百度大模型翻译请求: appid_present=%t from=%s to=%s model_type=%s base_url=%s",
-		strings.TrimSpace(b.config.AppID) != "", params.From, params.To, model, b.config.BaseURL)
-
 	data, err := b.doRequest(ctx, b.client, http.MethodPost, b.config.BaseURL, body, "application/json", map[string]string{
 		"Authorization": "Bearer " + b.config.APIKey,
 	})

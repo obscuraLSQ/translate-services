@@ -8,8 +8,10 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/obscuraLSQ/translate-services/internal/httpclient"
+	"github.com/obscuraLSQ/translate-services/internal/logging"
 )
 
 // TranslationRequest 翻译请求结构，参数: 无，返回: 无
@@ -169,7 +171,18 @@ func (t *DeepLXTranslator) SetBaseURL(baseURL string) {
 }
 
 // doRequest 执行 HTTP 请求，参数: 上下文、翻译请求、模型名称，返回: 翻译结果
-func (t *DeepLXTranslator) doRequest(ctx context.Context, req TranslationRequest, model string) *TranslationResult {
+func (t *DeepLXTranslator) doRequest(ctx context.Context, req TranslationRequest, model string) (result *TranslationResult) {
+	started := time.Now()
+	defer func() {
+		var err error
+		count := 0
+		if result != nil && result.Success {
+			count = 1
+		} else {
+			err = fmt.Errorf("DeepLX request failed")
+		}
+		logging.UpstreamResult(ctx, "DeepLX", model, utf8.RuneCountInString(req.Text), count, started, err)
+	}()
 	// 构建 URL
 	url := t.buildURL(model)
 

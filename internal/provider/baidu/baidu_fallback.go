@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/obscuraLSQ/translate-services/internal/logging"
 	translationservice "github.com/obscuraLSQ/translate-services/internal/service"
 	"github.com/obscuraLSQ/translate-services/internal/translation"
 )
@@ -114,6 +115,25 @@ func translateWithFallback[T any](b *BaiduFallbackService, ctx context.Context, 
 	response, err = call(service, model)
 	if err == nil && response == nil {
 		err = errors.New("百度当前层翻译返回空响应")
+	}
+	if err != nil {
+		reason := "permanent"
+		switch {
+		case IsBaiduQuotaExhausted(err):
+			reason = "quota_exhausted"
+		case errors.Is(err, translation.ErrBatchResult):
+			reason = "invalid_result"
+		case isBaiduTransientError(err):
+			reason = "transient"
+		}
+		advance := (ctx == nil || ctx.Err() == nil) && reason != "permanent"
+		logging.ErrorFields(logging.FromContext(ctx, nil).Warn(), err).
+			Str("provider", logging.Label(service.GetName())).Str("model", logging.Label(model)).
+			Str("fallback_reason", reason).Bool("fallback", advance).Bool("probe", probe).
+			Msg("translation_tier_failed")
+	} else if probe {
+		logging.FromContext(ctx, nil).Info().Str("provider", logging.Label(service.GetName())).
+			Str("model", logging.Label(model)).Bool("probe", true).Msg("translation_tier_recovered")
 	}
 	b.recordPrimaryResult(err, probe)
 	probeRecorded = true

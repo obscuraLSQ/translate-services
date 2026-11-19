@@ -53,11 +53,11 @@ func main() {
 
 	services, err := app.New(cfg, logger)
 	if err != nil {
-		logger.Fatal().Err(err).Msg("创建应用依赖失败")
+		logging.ErrorFields(logger.Fatal(), err).Msg("创建应用依赖失败")
 	}
 	defer func() {
 		if err := services.Close(); err != nil {
-			logger.Error().Err(err).Msg("关闭应用依赖失败")
+			logging.ErrorFields(logger.Error(), err).Msg("关闭应用依赖失败")
 		}
 	}()
 	srv, err := server.New(cfg, logger, &server.Dependencies{TranslationService: services.TranslationService})

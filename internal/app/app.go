@@ -9,6 +9,7 @@ import (
 
 	"github.com/obscuraLSQ/translate-services/internal/cache"
 	"github.com/obscuraLSQ/translate-services/internal/config"
+	"github.com/obscuraLSQ/translate-services/internal/logging"
 	"github.com/obscuraLSQ/translate-services/internal/translation"
 	"github.com/rs/zerolog"
 )
@@ -51,7 +52,7 @@ func newServices(cfg *config.Config, logger *zerolog.Logger, createCache func(co
 	if cfg.Cache.Enabled {
 		store, err := createCache(cfg.Cache)
 		if err != nil {
-			logger.Warn().Err(err).Msg("Redis 缓存连接失败，将以无缓存模式运行")
+			logging.ErrorFields(logger.Warn(), err).Msg("Redis 缓存连接失败，将以无缓存模式运行")
 		} else {
 			services.cache = store
 			logger.Info().Dur("ttl", cfg.Cache.GetTTL()).Msg("Redis 缓存初始化完成")

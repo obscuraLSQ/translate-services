@@ -1,6 +1,6 @@
 # Architecture
 
-Last verified: 2026-11-19
+Last verified: 2026-11-20
 
 ## System Overview
 
@@ -60,6 +60,8 @@ Echo handles HTTP, middleware, and routing; `echoprometheus` exposes metrics; Ze
 ## Cross-Cutting Constraints
 
 Provider calls honor request context and configured timeouts. Baidu enforces upstream size limits and serializes requests per adapter instance, with a shared 100 ms minimum interval policy for both general and LLM translation. Secrets are configuration inputs and must not be stored in project memory or source control.
+
+Translation logs contain metadata only, at DEBUG as well as INFO/WARN/ERROR: no original/translated text, summaries, IPs, cache keys, full URLs/query strings, raw errors or panic values/stacks. HTTP request IDs propagate via context to provider/cache/fallback events. Handler completion records languages, input characters, duration/status and batch original/submitted/returned counts; upstream events identify the actual provider/model and raw returned segment count before batch normalization/validation. Cache events report hit/miss (shared-flight reuse is a separate DEBUG event); fallback events record typed failure reason, probe flag and whether the request advances. Error logging extracts categories/numeric codes/status without formatting messages. HTTP translation responses and cache values are unchanged. See [logging fields](LOGGING.md).
 
 All Baidu adapters preserve English source hints (`en`, including existing `en-US`/`en-GB` aliases) and replace other source hints with `auto` before upstream calls and in-flight merging. Single-cache lookup keys use the same source policy; batch cache keys continue to isolate the requested source. Target mapping and upstream-detected response languages remain unchanged. This mitigates incorrect client language hints without adding retries or changing fallback error classification.
 
