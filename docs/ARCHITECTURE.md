@@ -23,7 +23,7 @@ The executable loads `config.Config`, creates a structured logger and `server.Se
 
 ## Data Flow
 
-1. `main` loads `config.yaml` (or `CONFIG_FILE`) and applies environment overrides.
+1. `main` loads `config.yaml` (or `CONFIG_FILE`) and applies environment overrides. A missing/unreadable file is an error; `config.example.yaml` is never loaded automatically. `server.access_token` configures HTTP Bearer auth and `ACCESS_TOKEN` overrides it.
 2. `app.New` creates the selected provider and shared Redis connection. With `baidu_fallback_enabled`, it nests two `BaiduFallbackService` instances: general text -> nmt -> llm. General, nmt and llm use separate adapter instances and cache decorators. Both machine-tier probes bypass Redis. Model-layer calls are pinned to `nmt` and `llm` even when request/configuration specifies another model; direct provider mode preserves model selection.
 3. Echo middleware applies recovery, request IDs, a 2 MB body limit, timeout, request logging, and Prometheus instrumentation.
 4. `/translate_a/single` accepts Google-compatible GET query requests and POST JSON/form requests, validates `q`/`tl`, applies the configured model when needed, invokes the provider with a bounded context, and returns a `translation.Response`.

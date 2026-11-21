@@ -1,9 +1,7 @@
 package config
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"strconv"
 	"strings"
@@ -14,7 +12,6 @@ import (
 
 const (
 	defaultConfigPath = "config.yaml"
-	exampleConfigPath = "config.example.yaml"
 )
 
 const defaultCacheTTL = 72 * time.Hour
@@ -273,16 +270,7 @@ func loadFromFile(cfg *Config) error {
 
 	data, err := os.ReadFile(path)
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) && configuredPath == "" {
-			// 未指定 CONFIG_FILE 时，临时使用示例配置，便于开箱启动。
-			data, err = os.ReadFile(exampleConfigPath)
-		}
-		if err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
-				return nil
-			}
-			return fmt.Errorf("读取配置文件失败: %w", err)
-		}
+		return fmt.Errorf("读取配置文件 %q 失败: %w", path, err)
 	}
 
 	if err := yaml.Unmarshal(data, cfg); err != nil {

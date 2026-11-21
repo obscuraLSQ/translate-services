@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -163,6 +164,8 @@ translation:
   service_type: "custom"
   api_key: "sk-file"
   base_url: "https://custom.example.com"
+server:
+  access_token: "file-token"
 `
 	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
 		t.Fatalf("写入配置文件失败: %v", err)
@@ -182,18 +185,26 @@ translation:
 		cfg.Translation.BaseURL != "https://custom.example.com" {
 		t.Fatalf("Load() 未解析 translation 字段: %#v", cfg.Translation)
 	}
+	if cfg.Server.AccessToken != "file-token" {
+		t.Fatal("Load() 未读取 server.access_token")
+	}
 }
 
 // TestLoadEnvOverrides 测试环境变量覆盖配置，参数: 测试实例，返回: 无
 func TestLoadEnvOverrides(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("CONFIG_FILE", filepath.Join(dir, "missing.yaml"))
+	path := filepath.Join(dir, "config.yaml")
+	if err := os.WriteFile(path, []byte("port: \"8080\"\nserver:\n  access_token: file-token\n"), 0o600); err != nil {
+		t.Fatalf("写入配置文件失败: %v", err)
+	}
+	t.Setenv("CONFIG_FILE", path)
 	t.Setenv("PORT", "9100")
 	t.Setenv("DEBUG", "true")
 	t.Setenv("TRANSLATION_SERVICE", "custom")
 	t.Setenv("TRANSLATION_API_KEY", "sk-env")
 	t.Setenv("TRANSLATION_BASE_URL", "https://env.example.com")
 	t.Setenv("BAIDU_FALLBACK_ENABLED", "true")
+	t.Setenv("ACCESS_TOKEN", "env-token")
 
 	cfg, err := Load()
 	if err != nil {
@@ -209,9 +220,12 @@ func TestLoadEnvOverrides(t *testing.T) {
 		!cfg.Translation.BaiduFallbackEnabled {
 		t.Fatalf("环境变量未覆盖 translation 字段: %#v", cfg.Translation)
 	}
+	if cfg.Server.AccessToken != "env-token" {
+		t.Fatal("ACCESS_TOKEN 未覆盖 YAML 中的 access token")
+	}
 }
 
-func TestLoadFallsBackToExampleConfig(t *testing.T) {
+func TestLoadMissingConfigDoesNotUseExampleConfig(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "config.example.yaml"), []byte(`
 port: "9123"
@@ -224,11 +238,7 @@ translation:
 	t.Chdir(dir)
 	t.Setenv("CONFIG_FILE", "")
 
-	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load() error = %v", err)
-	}
-	if cfg.Port != "9123" || cfg.Translation.ServiceType != "custom" || cfg.Translation.APIKey != "sk-example" {
-		t.Fatalf("未回退读取示例配置: %#v", cfg)
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "config.yaml") {
+		t.Fatalf("缺少 config.yaml 时应报错，实际 error=%v", err)
 	}
 }

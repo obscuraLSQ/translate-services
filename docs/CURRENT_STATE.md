@@ -4,6 +4,8 @@ Last verified: 2026-11-20
 
 ## Implemented
 
+- Configuration requires `config.yaml` or `CONFIG_FILE`; missing files error instead of falling back to the example. HTTP auth reads `server.access_token`, overridden by `ACCESS_TOKEN`; local `config.yaml` is Git-ignored.
+
 - `main.go` starts Echo with graceful shutdown.
 - Core contracts and batch orchestration live in `internal/translation` and `internal/service`.
 - Baidu and DeepLX adapters/settings/tests live in `internal/provider/baidu` and `internal/provider/deeplx`. Shared HTTP client setup is in `internal/httpclient`; `internal/translator` retains compatibility aliases/forwarders.

@@ -31,11 +31,13 @@ go run ./cmd/...   # 当前仓库直接执行: go run .
 
 ## 配置说明
 
-配置文件默认读取根目录 `config.yaml`，可通过 `CONFIG_FILE` 指定其他路径。核心字段如下：
+配置文件默认读取根目录 `config.yaml`，可通过 `CONFIG_FILE` 指定其他路径。配置文件不存在或读取失败时启动报错，不会自动加载示例配置。将 `config.example.yaml` 复制为本地 `config.yaml` 后填写密钥；该本地文件已加入 Git 忽略规则。HTTP Bearer 鉴权令牌在 `server.access_token` 配置，也可用 `ACCESS_TOKEN` 环境变量覆盖。核心字段如下：
 
 ```yaml
 port: "8080"            # 服务监听端口，亦可用环境变量 PORT 覆盖
 debug: false            # 控制日志级别
+server:
+  access_token: ""       # 可选：HTTP Bearer 令牌；可用 ACCESS_TOKEN 环境变量覆盖
 translation:
   service_type: baidu   # 一次性选择翻译厂商：baidu 或 deeplx
   api_key: "xxx"        # service_type=deeplx 时填写
