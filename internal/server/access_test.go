@@ -1,52 +1,14 @@
 package server
 
 import (
-	"encoding/json"
-	"github.com/obscuraLSQ/translate-services/internal/config"
-	"github.com/labstack/echo/v4"
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"testing"
+		"testing"
+
+	"github.com/labstack/echo/v4"
+	"github.com/obscuraLSQ/translate-services/internal/config"
 )
-
-func TestDecodeValidation(t *testing.T) {
-	for _, tt := range []struct {
-		q, sl, tl string
-		valid     bool
-	}{
-		{"hello", "auto", "en", true},
-		{strings.Repeat("中", 6000), "en", "zh", true},
-		{strings.Repeat("中", 6001), "en", "zh", false},
-		{" ", "en", "zh", false}, {"hello", "", "zh", false},
-		{"hello", "en", "", false}, {"hello", "en", " AUTO ", false},
-	} {
-		data, _ := json.Marshal(translateRequest{Q: tt.q, SL: tt.sl, TL: tt.tl})
-		r := httptest.NewRequest("POST", "/", strings.NewReader(string(data)))
-		r.Header.Set("Content-Type", "application/json")
-		c := echo.New().NewContext(r, httptest.NewRecorder())
-		_, err := (&Server{}).decodeTranslateRequest(c)
-		if (err == nil) != tt.valid {
-			t.Fatalf("valid=%v err=%v", tt.valid, err)
-		}
-	}
-}
-
-func TestDecodeKissTranslatorGoogleRequest(t *testing.T) {
-	r := httptest.NewRequest(http.MethodGet, "/translate_a/single?client=gtx&dj=1&dt=t&ie=UTF-8&q=hello&tl=zh-CN", nil)
-	c := echo.New().NewContext(r, httptest.NewRecorder())
-
-	payload, err := (&Server{}).decodeTranslateRequest(c)
-	if err != nil {
-		t.Fatalf("decode request: %v", err)
-	}
-	if payload.Q != "hello" || payload.SL != "auto" || payload.TL != "zh-CN" {
-		t.Fatalf("unexpected payload: %+v", payload)
-	}
-	if len(payload.DT) != 1 || payload.DT[0] != "t" {
-		t.Fatalf("unexpected data types: %v", payload.DT)
-	}
-}
 
 func TestAccessAndBodyLimit(t *testing.T) {
 	for _, tt := range []struct {
@@ -83,7 +45,7 @@ func TestAuthorizationPreflightIsAllowed(t *testing.T) {
 	s.configureMiddleware()
 	s.registerRoutes()
 
-	r := httptest.NewRequest(http.MethodOptions, "/translate_a/single", nil)
+	r := httptest.NewRequest(http.MethodOptions, "/translate/batch", nil)
 	r.Header.Set(echo.HeaderOrigin, "https://example.test")
 	r.Header.Set(echo.HeaderAccessControlRequestMethod, http.MethodGet)
 	r.Header.Set(echo.HeaderAccessControlRequestHeaders, echo.HeaderAuthorization)

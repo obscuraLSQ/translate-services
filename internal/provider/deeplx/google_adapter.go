@@ -2,6 +2,7 @@ package deeplx
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/obscuraLSQ/translate-services/internal/langutil"
@@ -60,19 +61,31 @@ type translateFunc func(ctx context.Context, text, targetLang string, sourceLang
 // doTranslate 执行翻译的公共逻辑 (DRY 原则：抽取重复代码喵～)
 // 参数: 上下文、文本、源语言、目标语言、数据类型、翻译函数，返回: 翻译响应或错误
 func (g *GoogleTranslator) doTranslate(ctx context.Context, q, sl, tl string, dt []string, fn translateFunc) (*translation.Response, error) {
+	result, err := g.translateResult(ctx, q, sl, tl, fn)
+	if err != nil {
+		return nil, err
+	}
+	return g.convertToGoogleFormat(q, result, dt), nil
+}
+
+func (g *GoogleTranslator) translateResult(ctx context.Context, q, sl, tl string, fn translateFunc) (*TranslationResult, error) {
 	var result *TranslationResult
 	if sl != "" && !strings.EqualFold(sl, "auto") {
 		result = fn(ctx, q, tl, sl)
 	} else {
 		result = fn(ctx, q, tl)
 	}
-
-	if !result.Success {
-		// 即使失败也返回一个基本的响应结构，避免调用方报错
-		return g.buildErrorResponse(q, sl, tl), nil
+	if result == nil {
+		return nil, fmt.Errorf("deeplx translation failed: empty provider result")
 	}
-
-	return g.convertToGoogleFormat(q, result, dt), nil
+	if !result.Success {
+		reason := strings.TrimSpace(result.ErrorMessage)
+		if reason == "" {
+			reason = "provider returned unsuccessful result"
+		}
+		return nil, fmt.Errorf("deeplx translation failed: %s", reason)
+	}
+	return result, nil
 }
 
 // Translate 执行翻译并返回谷歌格式，参数: 上下文、文本、源语言、目标语言、数据类型，返回: 翻译响应或错误
@@ -160,28 +173,6 @@ func (g *GoogleTranslator) convertToGoogleFormat(
 	}
 
 	return resp
-}
-
-// buildErrorResponse 构建错误响应，参数: 文本、源语言、目标语言，返回: 基本翻译响应
-func (g *GoogleTranslator) buildErrorResponse(q, sl, tl string) *translation.Response {
-	detectedLang := sl
-	if detectedLang == "" || strings.EqualFold(detectedLang, "auto") {
-		detectedLang = langutil.DetectLanguage(q, sl)
-	}
-
-	return &translation.Response{
-		Src: detectedLang,
-		Sentences: []translation.Sentence{
-			{
-				Orig:  q,
-				Trans: q, // 翻译失败时返回原文
-			},
-		},
-		LDResult: &translation.LanguageDetectionResult{
-			Srclangs:            []string{detectedLang},
-			SrclangsConfidences: []float64{0.5},
-		},
-	}
 }
 
 // ========== TranslationService 接口实现 ==========

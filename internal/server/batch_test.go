@@ -94,7 +94,7 @@ func newBatchTestServer(t *testing.T, cfg *config.Config, service translator.Tra
 	return s
 }
 
-func TestKissDefaultBatchProtocolAndGoogleRoute(t *testing.T) {
+func TestKissDefaultBatchProtocol(t *testing.T) {
 	p := &batchTestProvider{name: "Baidu", response: batchTestResponse("你好", "世界")}
 	s := newBatchTestServer(t, &config.Config{}, p)
 	w := requestBatch(t, s, batchRequest{Texts: []string{"<b>hello</b>\n again", "  ", "world", "<br>"}, From: "auto", To: "zh-CN"}, "")
@@ -111,14 +111,7 @@ func TestKissDefaultBatchProtocolAndGoogleRoute(t *testing.T) {
 	if p.q != "hello again\nworld" || p.sl != "auto" || p.tl != "zh-CN" {
 		t.Fatalf("upstream request: %+v", p)
 	}
-	// The Google-compatible single route applies the same one-node merge rule.
-	r := httptest.NewRequest(http.MethodGet, "/translate_a/single?q=hello&tl=zh-CN", nil)
-	w = httptest.NewRecorder()
-	s.echo.ServeHTTP(w, r)
-	var google translation.Response
-	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &google) != nil || len(google.Sentences) != 1 || google.Sentences[0].Trans != "你好\n世界" {
-		t.Fatalf("Google route changed: %d %s", w.Code, w.Body)
-	}
+
 }
 
 func TestBatchValidationAndAccess(t *testing.T) {
@@ -217,11 +210,7 @@ func TestBatchFallbackCachePreservesSegmentsAndRejectsInvalid(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("missing repaired cache write")
 	}
-	// A single request for the same joined text must not reuse a batch cache entry.
-	_, err = chain.Translate(context.Background(), "one\ntwo", "en", "zh", []string{"t"})
-	if err != nil || text.calls != before+2 {
-		t.Fatalf("single/batch cache collision: calls=%d err=%v", text.calls, err)
-	}
+
 }
 
 func TestBatchFinalMismatchReturnsError(t *testing.T) {
@@ -257,16 +246,10 @@ func TestBatchSingleTranslatableNodeJoinsAndCaches(t *testing.T) {
 	if p.calls != 1 || len(p.response.Sentences) != 2 {
 		t.Fatal("cache must preserve the joined node without mutating the provider result")
 	}
-	// Google-compatible single requests apply the same one-q merge.
-	w := httptest.NewRecorder()
-	s.echo.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/translate_a/single?q=hello&tl=zh", nil))
-	var single translation.Response
-	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &single) != nil || len(single.Sentences) != 1 || single.Sentences[0].Trans != "第一句。\n第二句。" {
-		t.Fatalf("single route changed: %d %s", w.Code, w.Body)
-	}
+
 }
 
-func TestBatchAndSingleShareQuotaCircuit(t *testing.T) {
+func TestBatchFallbackSharesQuotaCircuit(t *testing.T) {
 	text := &quotaTextProvider{}
 	nmt := &batchTestProvider{name: "BaiduLLM", response: batchTestResponse("一", "二")}
 	llm := &batchTestProvider{name: "BaiduLLM", response: batchTestResponse("llm")}
@@ -275,12 +258,16 @@ func TestBatchAndSingleShareQuotaCircuit(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := newBatchTestServer(t, &config.Config{}, chain)
+	idea := ideaV1Route + "?query.text=one&query.source_language=en&query.target_language=zh"
+	w := httptest.NewRecorder()
+	s.echo.ServeHTTP(w, httptest.NewRequest(http.MethodGet, idea, nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("IDEA status=%d body=%s", w.Code, w.Body)
+	}
 	if w := requestBatch(t, s, batchRequest{Texts: []string{"one", "two"}, To: "zh"}, ""); w.Code != 200 {
 		t.Fatalf("batch status=%d %s", w.Code, w.Body)
 	}
-	w := httptest.NewRecorder()
-	s.echo.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/translate_a/single?q=hello&tl=zh", nil))
-	if w.Code != 200 || text.calls != 1 || nmt.calls != 2 || llm.calls != 0 {
-		t.Fatalf("single status=%d text=%d nmt=%d llm=%d", w.Code, text.calls, nmt.calls, llm.calls)
+	if text.calls != 1 || nmt.calls != 2 || llm.calls != 0 {
+		t.Fatalf("batch fallback text=%d nmt=%d llm=%d", text.calls, nmt.calls, llm.calls)
 	}
 }

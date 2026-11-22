@@ -6,6 +6,8 @@ This file records concise, meaningful changes. It is not a session transcript.
 
 ### Changed
 
+- Remove KISS's legacy `/translate_a/single` route; KISS single and aggregate Hook calls use `/translate/batch`, with single input represented as one text. Keep `/idea/v1/translate` as the sole Google v1 HTTP adapter for IDEA Translation 3.9.3. DeepLX now returns provider unsuccessful/empty results as errors instead of silently returning source text; no further DeepLX maintenance is included.
+
 - Require a runtime config file instead of automatically loading `config.example.yaml`; document config-driven Bearer authentication and ignore local `config.yaml`.
 
 - Remove translation content and sensitive request details from logs at all levels. Add request correlation, completion counts/timing, per-provider responses, cache hit/miss and fallback/probe events; log error categories/numeric codes instead of raw upstream errors. Local regressions cover single/batch success, invalid counts, errors, panic, cache and quota fallback without paid API calls.
@@ -22,6 +24,7 @@ This file records concise, meaningful changes. It is not a session transcript.
 
 ### Added
 
+- Add a dedicated unauthenticated `GET /idea/v1/translate` text adapter for IDEA Translation 3.9.3. Reuse single-text validation/providers/cache/fallback, adapt Google v1 fields, and retain Bearer auth on KISS and metrics routes. Local HTTP/privacy tests cover isolation, validation and upstream errors.
 - Complete optional batch dispatch: explicit Baidu text/NMT/LLM aggregation preserves strict count validation; providers without batch support translate nodes sequentially with ordered results and per-node sentence joining. Failures stop without partial results. Local regressions cover native dispatch, cancellation, validation, failed-batch cache exclusion, and real DeepLX adapter success through batch/cache/Google routes; no paid upstream calls. HTTP cleaning/limits and DeepLX failure semantics remain unchanged.
 - Recorded 18 initial local Baidu cache/concurrency review cases that reproduced an asynchronous-write duplicate-call window and lost notifications with multiple flight waiters; retained historical diagnostic evidence separately from repair regressions.
 - Documented Baidu in-flight request deduplication separately from Redis translation caching, including normal cleanup, TTL, shutdown behavior and memory considerations; added editable two-page Draw.io diagrams and Markdown images. Runtime behavior unchanged.

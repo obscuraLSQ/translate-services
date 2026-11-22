@@ -2,7 +2,6 @@ package deeplx
 
 import (
 	"context"
-	"strings"
 
 	"github.com/obscuraLSQ/translate-services/internal/langutil"
 	"github.com/obscuraLSQ/translate-services/internal/translation"
@@ -10,28 +9,22 @@ import (
 
 var _ translation.TextTranslationService = (*GoogleTranslator)(nil)
 
-// TranslateText maps DeepLX results directly into neutral text segments.
-// Keep the existing original-text-on-failure behavior for compatibility.
+// TranslateText maps successful DeepLX results directly into neutral segments.
+// Provider failures are returned so batch validation and fallback can handle them.
 func (g *GoogleTranslator) TranslateText(ctx context.Context, q, sl, tl, model string) (*translation.BatchResult, error) {
-	var sources []string
-	if sl != "" && !strings.EqualFold(sl, "auto") {
-		sources = []string{sl}
+	fn := func(ctx context.Context, text, targetLang string, sourceLang ...string) *TranslationResult {
+		if model == "" {
+			return g.translator.TranslateWithContext(ctx, text, targetLang, sourceLang...)
+		}
+		return g.translator.TranslateWithModelContext(ctx, text, targetLang, model, sourceLang...)
 	}
-	var upstream *TranslationResult
-	if model == "" {
-		upstream = g.translator.TranslateWithContext(ctx, q, tl, sources...)
-	} else {
-		upstream = g.translator.TranslateWithModelContext(ctx, q, tl, model, sources...)
+	upstream, err := g.translateResult(ctx, q, sl, tl, fn)
+	if err != nil {
+		return nil, err
 	}
 	text := upstream.TranslatedText
 	source := langutil.NormalizeLanguageCode(upstream.SourceLang)
-	if !upstream.Success {
-		text = q
-		source = sl
-		if source == "" || strings.EqualFold(source, "auto") {
-			source = langutil.DetectLanguage(q, sl)
-		}
-	} else if source == "" {
+	if source == "" {
 		source = langutil.DetectLanguage(q, "")
 	}
 	return &translation.BatchResult{

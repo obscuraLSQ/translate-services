@@ -39,11 +39,7 @@ func TestApplicationServiceSupportsBothHTTPProtocols(t *testing.T) {
 	if batch.Code != 200 || strings.Count(batch.Body.String(), `"text":"translated"`) != 2 || strings.Contains(batch.Body.String(), "sentences") {
 		t.Fatalf("batch=%d %s", batch.Code, batch.Body)
 	}
-	single := httptest.NewRecorder()
-	server.echo.ServeHTTP(single, httptest.NewRequest(http.MethodGet, "/translate_a/single?q=one&sl=en&tl=zh", nil))
-	if single.Code != 200 || !strings.Contains(single.Body.String(), `"trans":"translated"`) || !strings.Contains(single.Body.String(), "sentences") {
-		t.Fatalf("single=%d %s", single.Code, single.Body)
-	}
+
 }
 
 func TestServerDoesNotConstructConfiguredProvidersOrCache(t *testing.T) {

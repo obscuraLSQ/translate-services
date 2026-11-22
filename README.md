@@ -1,10 +1,10 @@
 # Translate Services
 
-一个用于网页文本节点翻译的轻量服务，支持百度和 DeepLX，提供 Google 兼容单条接口 `/translate_a/single` 与 KISS 自定义批量接口 `/translate/batch`，内建健康检查与 Prometheus 指标。网页节点提取与译文回填由客户端负责，后端不接收整份 HTML 文档或文件进行翻译。
+一个用于网页文本节点翻译的轻量服务，支持百度和 DeepLX，提供 KISS 自定义批量接口 `/translate/batch` 与 IDEA Translation 专用 Google v1 文本接口 `/idea/v1/translate`，内建健康检查与 Prometheus 指标。网页节点提取与译文回填由客户端负责，后端不接收整份 HTML 文档或文件进行翻译。
 
 ## 特性
 
-- **协议兼容**：复刻 Google Translate 请求/响应格式，可被常见浏览器插件或脚本直接调用。
+- **协议兼容**：支持 KISS 自定义批量协议和 IDEA Translation 3.9.3 Google v1 文本协议。
 - **多提供商抽象**：通过 `internal/app` 选择并装配翻译后端，目前内置 DeepLX 和百度翻译。
 - **稳健服务**：支持请求日志、超时、Body 限流、优雅停机与健康检查。
 - **监控可观测**：内建 `/metrics`，以 Prometheus 形式导出关键指标。
@@ -72,25 +72,13 @@ translation:
 
 ## API 参考
 
-### `POST /translate_a/single`
+### IDEA Translation 3.9.3
 
-- **请求体**：`application/json` 或 `application/x-www-form-urlencoded`
-- **字段**：
-  - `q`：待翻译文本（必填）
-  - `sl`：源语言代码，留空自动检测
-  - `tl`：目标语言代码
-  - `dt`：数组，可重复，控制返回块（默认 `["t"]`）
-- **示例**：
+IDEA Google v1 文本接口为 `GET /idea/v1/translate`，配置基地址 `http://localhost:60024/idea`。协议、鉴权边界和响应说明见 [IDEA 接入说明](docs/IDEA_TRANSLATION.md)。
 
-```bash
-curl -X POST http://localhost:60024/translate_a/single \
-  -H "Content-Type: application/json" \
-  -d '{"q":"Hello","sl":"auto","tl":"zh-CN"}'
-```
+### `POST /translate/batch`（KISS Translator 文本接口）
 
-### `POST /translate/batch`（KISS Translator 自定义聚合接口）
-
-百度通用文本、nmt 和 llm 均保留英文源语言 `en`（含 `en-US`、`en-GB` 别名），其他源语言提示统一改为 `auto`，由百度检测实际语言；单条接口同样生效，目标语言映射不变。此规则用于容忍插件源语言误判，不保证能解决所有 `58001` 语言方向错误。
+百度通用文本、nmt 和 llm 均保留英文源语言 `en`（含 `en-US`、`en-GB` 别名），其他源语言提示统一改为 `auto`，由百度检测实际语言；KISS 单元素批次和 IDEA 文本请求同样适用，目标语言映射不变。此规则用于容忍插件源语言误判，不保证能解决所有 `58001` 语言方向错误。
 
 遵循 [KISS 默认聚合协议](https://github.com/fishjar/kiss-translator/blob/a1279f2517bd478ef1dd93b941f9177094486cd4/custom-api_v2.md)：在插件中选择自定义接口，URL 填写完整的 `http://<主机>:<端口>/translate/batch`，开启聚合翻译，Request Hook 和 Response Hook 均留空。启用访问令牌时，在自定义请求头中配置 `Authorization: Bearer <token>`。
 
@@ -110,13 +98,15 @@ JSON POST 请求：
 
 百度移除 HTML 标签和实体，将段内换行/空白折叠为空格，再用换行拼接；清洗后为空的节点原样回填。拼接后的文本最多 2,000 个 Unicode 字符且最多 6,000 字节，超限返回 400，请减小插件批次大小。缓存及降级链均保留该策略。DeepLX 保留各非空白节点的原文，包括标签、实体和内部换行，不受百度的聚合大小限制；仍受 HTTP 请求体和自身上游限制。
 
-每层结果必须非空且每段译文非空。百度实际只有一个待译节点时，允许上游返回多段，按顺序用换行合并后回填；多个待译节点仍严格要求结构化结果数量匹配。百度 Google 兼容单条路由也执行同一合并规则，缓存命中同样归一化；其他 provider 的单条响应格式不变。启用百度降级时，校验失败让当前整批进入下一层，不标记额度耗尽；最终 llm 仍失败则返回 502。月度探测绕过缓存，首次结果必须经过相同归一化和校验才能解除该层熔断；失败时保持熔断并允许下次请求再探测。批量缓存保存归一化后的完整分段，与单条缓存隔离。该规则不增加重试，数量正确无法证明语义或顺序绝对正确，后端不会按任意译文换行猜测拆分。
+每层结果必须非空且每段译文非空。百度实际只有一个待译节点时，允许上游返回多段，按顺序用换行合并后回填；多个待译节点仍严格要求结构化结果数量匹配。IDEA 的单条文本请求也通过同一中立批量链路处理，再在 HTTP 边界适配为 IDEA Google v1 响应。启用百度降级时，校验失败让当前整批进入下一层，不标记额度耗尽；最终 llm 仍失败则返回 502。月度探测绕过缓存，首次结果必须经过相同归一化和校验才能解除该层熔断；失败时保持熔断并允许下次请求再探测。批量缓存保存归一化后的完整分段。该规则不增加重试，数量正确无法证明语义或顺序绝对正确，后端不会按任意译文换行猜测拆分。
 
-聚合链路使用与 HTTP 协议无关的 `translation.BatchResult/Segment`：百度响应直接映射为分段结果，再由 Handler 输出 KISS 数组，不经过 Google `translation.Response`。DeepLX 逐条编排也直接返回中立结果。批量缓存使用 `batch-v2-` 命名空间，旧批量缓存不再命中并按原 TTL 过期；单条缓存不变。
+DeepLX 暂时不维护。其接口现将上游失败或空结果作为翻译错误返回，不会再把原文伪装成成功译文；未增加新的重试或错误分类策略。
 
-Google 兼容单条路由继续使用原协议。详细取舍见 [批量翻译方案](docs/KISS_BATCH_TRANSLATION_PLAN.md)。
+翻译链路使用与 KISS HTTP 协议无关的 `translation.BatchResult/Segment`：百度响应直接映射为分段结果，再由 Handler 输出 KISS 数组，不经过 Google `translation.Response`。DeepLX 逐条编排也直接返回中立结果。批量缓存使用 `batch-v2-` 命名空间，旧批量缓存不再命中并按原 TTL 过期。
 
-聚合和非聚合模式的可直接复制 Hook 见 [KISS Translator Hook 配置](docs/KISS_TRANSLATOR_HOOKS.md)：开启聚合走批量路由，非聚合模式及客户端非聚合重试走 Google 单条路由；若要求划词固定走单条，应使用关闭聚合的接口配置。Hook 本身不执行拆批重试。
+Google v1 HTTP 适配仅保留给 IDEA Translation 3.9.3；KISS 不再使用该协议。详细取舍见 [批量翻译方案](docs/KISS_BATCH_TRANSLATION_PLAN.md)。
+
+KISS 聚合和单条 Hook 配置见 [KISS Translator Hook 配置](docs/KISS_TRANSLATOR_HOOKS.md)：两种模式都发送到批量路由，单条请求包装为一个元素的 `texts`。Hook 本身不执行拆批重试。
 
 采集数据重放和本次百度文本翻译测评见 [测评说明](docs/BAIDU_TEXT_EVALUATION.md)，工具输出 HTML 对照报告、Markdown 汇总及完整 JSON/JSONL 记录。
 
@@ -127,26 +117,7 @@ Google 兼容单条路由继续使用原协议。详细取舍见 [批量翻译�
 | `GET` | `/healthz` | 返回 `status` 与 `uptime`，供探活使用 |
 | `GET` | `/metrics` | 暴露 Prometheus 指标（需配合 `echoprometheus` 中间件） |
 
-## IntelliJ TranslationPlugin（谷歌自定义服务器）接入指南
-
-> 适用于 IntelliJ 平台的 TranslationPlugin（https://github.com/YiiGuxing/TranslationPlugin），以自建谷歌翻译兼容接口方式使用。
-
-1. **启动本服务**  
-   - 确保 `translation.api_key` 配置有效（DeepLX 侧要求）。  
-   - 执行 `go run .`（或部署后的可执行/容器）并确认监听端口，例如 `http://localhost:60024`。
-2. **在 IDE 中设置**  
-   - 打开 *Settings/Preferences → Tools → Translation*。  
-   - 提供商选择 **Google**，勾选或切换为 **自定义服务器/Custom API**。  
-   - 将自定义地址填为 `http://<你的主机>:<端口>`（路径无需填写，插件会按谷歌协议调用 `/translate_a/single` 等路径）。  
-   - 若使用 HTTP（非 HTTPS），请确认 IDE 允许该地址；如走反向代理，请在代理上配置 TLS。
-3. **验证**  
-   - 在翻译窗口输入任意句子，来源/目标语言保持默认（自动检测）。  
-   - 访问 `http://<主机>:<端口>/healthz` 应返回 `{"status":"ok"}`，`/metrics` 可用于监控。
-
-常见问题：
-- 出现 401/403：检查 `translation.api_key` 是否正确、DeepLX 侧是否可用。  
-- 网络超时：确认 IDE 能访问到自建服务的主机与端口（必要时在 IDE 代理例外中加入该地址）。  
-- 仍访问官方谷歌域：确认已选择“自定义服务器”而非默认 Google 域名。
+IDEA Translation **3.9.3** 接入方式见 [专用说明](docs/IDEA_TRANSLATION.md)。
 
 ## 日志与监控
 
@@ -195,4 +166,6 @@ q 必填且最多 6000 个 Unicode 字符；sl、tl 必填，tl 不允许 auto�
 
 server.max_body_bytes 设置请求体最大字节数，默认 131072；包含编码开销，超限返回 413，无 Content-Length 同样受限。
 
-server.access_token 或环境变量 ACCESS_TOKEN 设置静态 token，环境变量优先。客户端发送 Authorization: Bearer <token>。非空 token 启用认证，除 /healthz 外所有接口均需认证，错误返回 401；留空不启用。token 不支持查询参数传递。
+server.access_token 或环境变量 ACCESS_TOKEN 设置静态 token，环境变量优先。客户端发送 Authorization: Bearer <token>。非空 token 启用认证，除 `/healthz` 和 `GET /idea/v1/translate` 外所有接口均需认证，错误返回 401；留空不启用。token 不支持查询参数传递。
+
+IDEA Translation **3.9.3** 的 Google 自定义服务器填写 `http://localhost:60024/idea`，插件自动请求 `/idea/v1/translate`。这个独立文本入口跳过 Bearer 鉴权，KISS 批量接口仍需鉴权；详见 [IDEA 接入说明](docs/IDEA_TRANSLATION.md)。

@@ -344,26 +344,6 @@ func TestConvertToGoogleFormat(t *testing.T) {
 }
 
 // TestBuildErrorResponse 测试错误响应构建，参数: 测试实例，返回: 无
-func TestBuildErrorResponse(t *testing.T) {
-	adapter, _ := NewGoogleTranslator(testAPIKey)
-
-	resp := adapter.buildErrorResponse("Hello", "en", "zh")
-
-	if resp == nil {
-		t.Fatal("buildErrorResponse() 返回了 nil")
-	}
-
-	if len(resp.Sentences) == 0 {
-		t.Error("错误响应的 Sentences 为空")
-	}
-
-	// 错误时应该返回原文
-	if resp.Sentences[0].Trans != "Hello" {
-		t.Errorf("错误响应的 Trans = %v, want %v", resp.Sentences[0].Trans, "Hello")
-	}
-
-}
-
 // ExampleGoogleTranslator_Translate 使用示例，参数: 无，返回: 无
 func ExampleGoogleTranslator_Translate() {
 	// 创建适配器

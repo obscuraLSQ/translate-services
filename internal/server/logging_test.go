@@ -7,7 +7,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -63,20 +62,16 @@ func privacyEvents(t *testing.T, logs string) []map[string]any {
 }
 
 func TestTranslationLogsExcludeContentAcrossRoutesAndErrors(t *testing.T) {
-	for _, mode := range []string{"single_get", "single_json", "single_form", "batch", "empty_batch", "failure", "invalid_count", "invalid_json", "panic", "unmatched"} {
+	for _, mode := range []string{"idea", "batch", "empty_batch", "failure", "invalid_count", "invalid_json", "panic", "unmatched"} {
 		t.Run(mode, func(t *testing.T) {
 			provider := &batchTestProvider{name: "test", response: batchTestResponse("PRIVATE_TRANSLATION")}
 			s := newBatchTestServer(t, &config.Config{}, provider)
 			var out privacyLogBuffer
 			logger := zerolog.New(&out).Level(zerolog.DebugLevel)
 			s.logger = &logger
-			target, method, contentType, body := "/translate_a/single?q=PRIVATE_SOURCE&sl=en&tl=zh-CN", "GET", "", ""
+			target, method, contentType, body := ideaV1Route+"?query.text=PRIVATE_SOURCE&query.source_language=en&query.target_language=zh-CN&key=PRIVATE_TOKEN", "GET", "", ""
 			wantStatus := 200
 			switch mode {
-			case "single_json":
-				method, target, contentType, body = "POST", "/translate_a/single", "application/json", `{"q":"PRIVATE_SOURCE","sl":"en","tl":"zh-CN"}`
-			case "single_form":
-				method, target, contentType, body = "POST", "/translate_a/single", "application/x-www-form-urlencoded", "q=PRIVATE_SOURCE&sl=en&tl=zh-CN"
 			case "batch", "empty_batch", "invalid_count":
 				method, target, contentType, body = "POST", "/translate/batch", "application/json", `{"texts":["PRIVATE_SOURCE"," ","PRIVATE_SOURCE"],"from":"en","to":"zh-CN"}`
 				provider.response = batchTestResponse("PRIVATE_TRANSLATION", "PRIVATE_TRANSLATION")
@@ -88,7 +83,7 @@ func TestTranslationLogsExcludeContentAcrossRoutesAndErrors(t *testing.T) {
 					wantStatus = 502
 				}
 			case "invalid_json":
-				method, target, contentType, body, wantStatus = "POST", "/translate_a/single", "application/json", `{"q":"PRIVATE_SOURCE","sl":123,"tl":"zh"}`, 400
+				method, target, contentType, body, wantStatus = "POST", "/translate/batch", "application/json", "{", 400
 			case "failure":
 				failing := &privacyFailingProvider{err: errors.New("PRIVATE_ERROR PRIVATE_SOURCE PRIVATE_TOKEN")}
 				s.translationService = failing
@@ -113,7 +108,7 @@ func TestTranslationLogsExcludeContentAcrossRoutesAndErrors(t *testing.T) {
 				if event["request_id"] != w.Header().Get("X-Request-ID") || event["request_id"] == "" {
 					t.Fatalf("missing request correlation: event=%v response_id=%q", event, w.Header().Get("X-Request-ID"))
 				}
-				if event["message"] == "翻译成功" || event["message"] == "批量翻译成功" {
+				if event["message"] == "IDEA 翻译成功" || event["message"] == "批量翻译成功" {
 					completion = event
 				}
 			}
@@ -143,7 +138,7 @@ func (p *privacyFailingProvider) Translate(ctx context.Context, q, sl, tl string
 }
 
 func TestBaiduLogsCorrelateFallbackAndCacheWithoutPayload(t *testing.T) {
-	for _, mode := range []string{"single", "batch"} {
+	for _, mode := range []string{"batch"} {
 		t.Run(mode, func(t *testing.T) {
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path == "/api/trans/vip/translate" {
@@ -174,13 +169,7 @@ func TestBaiduLogsCorrelateFallbackAndCacheWithoutPayload(t *testing.T) {
 			s := newBatchTestServer(t, &config.Config{}, chain)
 			s.logger = &logger
 			call := func() string {
-				var w *httptest.ResponseRecorder
-				if mode == "batch" {
-					w = requestBatch(t, s, batchRequest{Texts: []string{"PRIVATE_SOURCE"}, From: "en", To: "zh"}, "")
-				} else {
-					w = httptest.NewRecorder()
-					s.echo.ServeHTTP(w, httptest.NewRequest("GET", "/translate_a/single?q="+url.QueryEscape("PRIVATE_SOURCE")+"&sl=en&tl=zh", nil))
-				}
+				w := requestBatch(t, s, batchRequest{Texts: []string{"PRIVATE_SOURCE"}, From: "en", To: "zh"}, "")
 				if w.Code != 200 || !strings.Contains(w.Body.String(), "PRIVATE_TRANSLATION") {
 					t.Fatal("translation behavior changed")
 				}

@@ -11,11 +11,10 @@ import (
 
 	"github.com/obscuraLSQ/translate-services/internal/cache"
 	"github.com/obscuraLSQ/translate-services/internal/config"
-	"github.com/obscuraLSQ/translate-services/internal/translation"
 	"github.com/obscuraLSQ/translate-services/internal/translator"
 )
 
-func TestSingleOnlyProviderSupportsBatchCacheAndGoogleRoute(t *testing.T) {
+func TestDeepLXSequentialBatchUsesCache(t *testing.T) {
 	var mu sync.Mutex
 	var calls []string
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -69,15 +68,5 @@ func TestSingleOnlyProviderSupportsBatchCacheAndGoogleRoute(t *testing.T) {
 	if !reflect.DeepEqual(got, []string{"one", "two", "one"}) {
 		t.Fatalf("batch must call in order and then use cache: %v", got)
 	}
-	w := httptest.NewRecorder()
-	s.echo.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/translate_a/single?q=single&sl=en&tl=zh", nil))
-	var single translation.Response
-	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &single) != nil || len(single.Sentences) != 1 || single.Sentences[0].Trans != "译:single" {
-		t.Fatalf("Google response: %d %s", w.Code, w.Body)
-	}
-	select {
-	case <-store.writes:
-	case <-time.After(2 * time.Second):
-		t.Fatal("single result not cached")
-	}
+
 }

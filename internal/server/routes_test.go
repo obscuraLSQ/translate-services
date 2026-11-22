@@ -15,9 +15,6 @@ func TestWebpageTranslationRoutes(t *testing.T) {
 	for _, test := range []struct {
 		method, target, contentType, body string
 	}{
-		{http.MethodGet, "/translate_a/single?q=hello&sl=en&tl=zh-CN", "", ""},
-		{http.MethodPost, "/translate_a/single", "application/json", "{\"q\":\"hello\",\"sl\":\"en\",\"tl\":\"zh-CN\"}"},
-		{http.MethodPost, "/translate_a/single", "application/x-www-form-urlencoded", "q=hello&sl=en&tl=zh-CN"},
 		{http.MethodPost, "/translate/batch", "application/json", "{\"texts\":[\"hello\"],\"from\":\"en\",\"to\":\"zh-CN\"}"},
 	} {
 		t.Run(test.method+" "+test.target+" "+test.contentType, func(t *testing.T) {
@@ -41,6 +38,8 @@ func TestDocumentCompatibilityRoutesAreRemoved(t *testing.T) {
 	for _, test := range []struct {
 		method, target, body string
 	}{
+		{http.MethodGet, "/translate_a/single?q=hello&tl=zh", ""},
+		{http.MethodPost, "/translate_a/single", `{"q":"hello","tl":"zh"}`},
 		{http.MethodPost, "/translate_a/t?client=te&sl=en&tl=zh-CN&format=html&tk=token", "q=%3Cp%3Ehello%3C%2Fp%3E"},
 		{http.MethodGet, "/translate_a/element.js", ""},
 	} {

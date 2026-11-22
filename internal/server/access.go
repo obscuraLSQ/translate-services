@@ -14,7 +14,7 @@ import (
 func (s *Server) accessControl(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		token := strings.TrimSpace(s.config.Server.AccessToken)
-		if token == "" || c.Path() == "/healthz" {
+		if token == "" || c.Path() == "/healthz" || isIdeaTranslationRoute(c) {
 			return next(c)
 		}
 		parts := strings.Fields(c.Request().Header.Get("Authorization"))
