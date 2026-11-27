@@ -1,0 +1,8 @@
+# Only application build inputs enter the context; exclude local config and secrets.
+**
+!go.mod
+!go.sum
+!main.go
+!internal/
+!internal/**
+**/*_test.go

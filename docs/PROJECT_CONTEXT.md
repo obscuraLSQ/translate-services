@@ -8,7 +8,6 @@ Translate Services is a Go HTTP gateway for webpage text-node translation. Brows
 
 - Operators running a self-hosted translation gateway.
 - IDEA Translation 3.9.3 users through its dedicated Google v1 text adapter.
-- IDEA Translation 3.9.3 users via a dedicated Google v1 text endpoint.
 - Developers adding or testing translation providers.
 
 ## Goals
@@ -38,4 +37,4 @@ Translate Services is a Go HTTP gateway for webpage text-node translation. Brows
 - A valid configuration starts an HTTP server on the configured port and serves `/idea/v1/translate`, `/translate/batch`, `/healthz`, and `/metrics`.
 - Provider failures become bounded HTTP errors, and optional cache failures degrade to direct provider calls.
 
-Request boundary: KISS requires nonempty `texts`, `to` and a string array; IDEA requires nonempty `query.text` (up to 6000 Unicode characters) and a non-auto target language. server.max_body_bytes defaults to 131072 bytes. Optional server.access_token / ACCESS_TOKEN protects all routes except /healthz and the dedicated GET /idea/v1/translate text adapter.
+Request boundary: KISS requires nonempty `texts`, `to` and a string array; IDEA requires nonempty `query.text` (up to 6000 Unicode characters) and a non-auto target language. server.max_body_bytes defaults to 131072 bytes. Nonempty `ACCESS_TOKEN` protects all routes except /healthz and the dedicated GET /idea/v1/translate text adapter; the token is environment-only.

@@ -12,6 +12,7 @@ import (
 
 	"github.com/obscuraLSQ/translate-services/internal/httpclient"
 	"github.com/obscuraLSQ/translate-services/internal/logging"
+	"github.com/obscuraLSQ/translate-services/internal/metrics"
 	"github.com/obscuraLSQ/translate-services/internal/translation"
 )
 
@@ -71,9 +72,11 @@ func (b *BaiduLLMTranslator) TranslateText(ctx context.Context, q, sl, tl, model
 		case <-flight.done:
 			result := flight.result
 			if result.err != nil {
+				metrics.ObserveShared(b.MetricsService(model), "provider")
 				return nil, result.err
 			}
 			if baiduSourceMatches(result.response, sl) {
+				metrics.ObserveShared(b.MetricsService(model), "provider")
 				return translation.CloneBatchResult(result.response), nil
 			}
 			// 源语言不匹配时放弃共享结果，直接调用百度大模型接口。
@@ -92,7 +95,9 @@ func (b *BaiduLLMTranslator) TranslateText(ctx context.Context, q, sl, tl, model
 
 func (b *BaiduLLMTranslator) translateDirect(ctx context.Context, q, sl, tl, model string) (response *translation.BatchResult, err error) {
 	started := time.Now()
+	observation := metrics.NewUpstreamCall(b.MetricsService(model), utf8.RuneCountInString(q))
 	defer func() {
+		observation.Finish(err)
 		count := 0
 		if response != nil {
 			count = len(response.Segments)
@@ -116,7 +121,7 @@ func (b *BaiduLLMTranslator) translateDirect(ctx context.Context, q, sl, tl, mod
 	}
 	data, err := b.doRequest(ctx, b.client, http.MethodPost, b.config.BaseURL, body, "application/json", map[string]string{
 		"Authorization": "Bearer " + b.config.APIKey,
-	})
+	}, observation)
 	if err != nil {
 		return nil, fmt.Errorf("请求百度大模型翻译失败: %w", err)
 	}

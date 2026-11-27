@@ -2,8 +2,6 @@ package server
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"crypto/subtle"
 	"io"
 	"net/http"
 	"strings"
@@ -21,8 +19,7 @@ func (s *Server) accessControl(next echo.HandlerFunc) echo.HandlerFunc {
 		if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
 			return echo.ErrUnauthorized
 		}
-		actual, expected := sha256.Sum256([]byte(parts[1])), sha256.Sum256([]byte(token))
-		if subtle.ConstantTimeCompare(actual[:], expected[:]) != 1 {
+		if parts[1] != token {
 			return echo.ErrUnauthorized
 		}
 		return next(c)

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/obscuraLSQ/translate-services/internal/metrics"
 	"github.com/obscuraLSQ/translate-services/internal/translation"
 )
 
@@ -67,6 +68,7 @@ func translateBaiduBatch(ctx context.Context, service translation.TextTranslatio
 	}
 	response, err := service.TranslateText(ctx, strings.Join(texts, "\n"), sl, tl, model)
 	if errors.Is(err, errInvalidBaiduResult) {
+		metrics.ObserveInvalidResult(metrics.ServiceName(service, model))
 		return nil, fmt.Errorf("%w: %w", translation.ErrBatchResult, err)
 	}
 	if err == nil && len(texts) == 1 {
@@ -76,6 +78,9 @@ func translateBaiduBatch(ctx context.Context, service translation.TextTranslatio
 		err = translation.ValidateBatchResult(response, len(texts))
 	}
 	if err != nil {
+		if errors.Is(err, translation.ErrBatchResult) {
+			metrics.ObserveInvalidResult(metrics.ServiceName(service, model))
+		}
 		return nil, err
 	}
 	return response, nil

@@ -12,6 +12,8 @@ null
 /.idea
 # Local runtime configuration can contain credentials; never commit it.
 /config.yaml
+/.env
+/.env.*
 *.iml
 /.claude
 /.serena

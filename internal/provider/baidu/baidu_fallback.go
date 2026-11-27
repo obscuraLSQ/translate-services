@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/obscuraLSQ/translate-services/internal/logging"
+	"github.com/obscuraLSQ/translate-services/internal/metrics"
 	translationservice "github.com/obscuraLSQ/translate-services/internal/service"
 	"github.com/obscuraLSQ/translate-services/internal/translation"
 )
@@ -30,26 +31,28 @@ type BaiduFallbackService struct {
 // NewBaiduFallbackService 创建按月探测的百度降级服务，可嵌套构成多级降级。
 // primaryProbe 必须绕过缓存，确保月度探测确实到达上游接口。
 func NewBaiduFallbackService(primary, primaryProbe, fallback translation.TranslationService) (*BaiduFallbackService, error) {
+	return newBaiduFallbackService(primary, primaryProbe, fallback, "", "")
+}
+
+func newBaiduFallbackService(primary, primaryProbe, fallback translation.TranslationService, primaryModel, fallbackModel string) (*BaiduFallbackService, error) {
 	if primary == nil || primaryProbe == nil || fallback == nil {
 		return nil, errors.New("百度降级服务需要当前层、探测和下一层翻译实例")
 	}
-	return &BaiduFallbackService{
-		primary:      primary,
-		primaryProbe: primaryProbe,
-		fallback:     fallback,
-		now:          time.Now,
-	}, nil
+	service := &BaiduFallbackService{
+		primary:       primary,
+		primaryProbe:  primaryProbe,
+		fallback:      fallback,
+		primaryModel:  primaryModel,
+		fallbackModel: fallbackModel,
+		now:           time.Now,
+	}
+	service.publishMetricsLocked() // Not yet shared with callers.
+	return service, nil
 }
 
 // NewBaiduNMTFallbackService 固定使用 nmt 优先、llm 兜底，忽略请求的模型覆盖。
 func NewBaiduNMTFallbackService(nmt, nmtProbe, llm translation.TranslationService) (*BaiduFallbackService, error) {
-	service, err := NewBaiduFallbackService(nmt, nmtProbe, llm)
-	if err != nil {
-		return nil, err
-	}
-	service.primaryModel = "nmt"
-	service.fallbackModel = "llm"
-	return service, nil
+	return newBaiduFallbackService(nmt, nmtProbe, llm, "nmt", "llm")
 }
 
 func (b *BaiduFallbackService) Translate(ctx context.Context, q, sl, tl string, dt []string) (*translation.Response, error) {
@@ -90,6 +93,7 @@ func translateWithFallback[T any](b *BaiduFallbackService, ctx context.Context, 
 		fallbackModel = b.fallbackModel
 	}
 	if !primary {
+		metrics.ObserveFallback(b.MetricsService(model), "quota_open")
 		return call(b.fallback, fallbackModel)
 	}
 
@@ -101,6 +105,8 @@ func translateWithFallback[T any](b *BaiduFallbackService, ctx context.Context, 
 			}
 			b.mu.Lock()
 			b.probing = false
+			b.publishMetricsLocked()
+			metrics.ObserveProbe(b.MetricsService(model), "interrupted")
 			b.mu.Unlock()
 		}()
 	}
@@ -117,15 +123,7 @@ func translateWithFallback[T any](b *BaiduFallbackService, ctx context.Context, 
 		err = errors.New("百度当前层翻译返回空响应")
 	}
 	if err != nil {
-		reason := "permanent"
-		switch {
-		case IsBaiduQuotaExhausted(err):
-			reason = "quota_exhausted"
-		case errors.Is(err, translation.ErrBatchResult):
-			reason = "invalid_result"
-		case isBaiduTransientError(err):
-			reason = "transient"
-		}
+		reason := fallbackReason(err)
 		advance := (ctx == nil || ctx.Err() == nil) && reason != "permanent"
 		logging.ErrorFields(logging.FromContext(ctx, nil).Warn(), err).
 			Str("provider", logging.Label(service.GetName())).Str("model", logging.Label(model)).
@@ -147,6 +145,7 @@ func translateWithFallback[T any](b *BaiduFallbackService, ctx context.Context, 
 		return nil, err
 	}
 
+	metrics.ObserveFallback(b.MetricsService(model), fallbackReason(err))
 	response, fallbackErr := call(b.fallback, fallbackModel)
 	if fallbackErr != nil {
 		return nil, fmt.Errorf("百度下一层翻译失败（当前层翻译错误: %v）: %w", err, fallbackErr)
@@ -157,6 +156,7 @@ func translateWithFallback[T any](b *BaiduFallbackService, ctx context.Context, 
 func (b *BaiduFallbackService) choosePrimary() (primary, probe bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	defer b.publishMetricsLocked()
 	if !b.exhausted {
 		return true, false
 	}
@@ -170,6 +170,17 @@ func (b *BaiduFallbackService) choosePrimary() (primary, probe bool) {
 func (b *BaiduFallbackService) recordPrimaryResult(err error, probe bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	defer b.publishMetricsLocked()
+	if probe {
+		outcome := "success"
+		if err != nil {
+			outcome = fallbackReason(err)
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				outcome = "canceled"
+			}
+		}
+		metrics.ObserveProbe(b.MetricsService(""), outcome)
+	}
 	if err == nil {
 		if probe {
 			b.exhausted = false
@@ -202,6 +213,30 @@ func nextBaiduQuotaMonth(now time.Time) time.Time {
 }
 
 func (b *BaiduFallbackService) GetName() string { return "BaiduFallback" }
+
+func (b *BaiduFallbackService) MetricsService(model string) string {
+	if b.primaryModel != "" {
+		model = b.primaryModel
+	}
+	return metrics.ServiceName(b.primary, model)
+}
+
+func (b *BaiduFallbackService) publishMetricsLocked() {
+	metrics.SetCircuit(b.MetricsService(""), b.exhausted, b.probing, b.nextProbe)
+}
+
+func fallbackReason(err error) string {
+	switch {
+	case IsBaiduQuotaExhausted(err):
+		return "quota_exhausted"
+	case errors.Is(err, translation.ErrBatchResult):
+		return "invalid_result"
+	case isBaiduTransientError(err):
+		return "transient"
+	default:
+		return "permanent"
+	}
+}
 
 func (b *BaiduFallbackService) IsAvailable() bool {
 	return b.primary.IsAvailable() && b.primaryProbe.IsAvailable() && b.fallback.IsAvailable()

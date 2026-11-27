@@ -17,6 +17,7 @@ import (
 	"github.com/obscuraLSQ/translate-services/internal/httpclient"
 	"github.com/obscuraLSQ/translate-services/internal/langutil"
 	"github.com/obscuraLSQ/translate-services/internal/logging"
+	"github.com/obscuraLSQ/translate-services/internal/metrics"
 	"github.com/obscuraLSQ/translate-services/internal/translation"
 )
 
@@ -166,9 +167,11 @@ func (b *BaiduTranslator) TranslateText(ctx context.Context, q, sl, tl, _ string
 			return nil, ctx.Err()
 		}
 		if result.err != nil {
+			metrics.ObserveShared(b.MetricsService(""), "provider")
 			return nil, result.err
 		}
 		if baiduSourceMatches(result.response, sl) {
+			metrics.ObserveShared(b.MetricsService(""), "provider")
 			return translation.CloneBatchResult(result.response), nil
 		}
 		// 不匹配：放弃共享结果，直接调百度，不再经过 beginFlight
@@ -186,14 +189,16 @@ func (b *BaiduTranslator) TranslateText(ctx context.Context, q, sl, tl, _ string
 // translateDirect 直接调百度并构造 response，不参与 singleflight。
 func (b *BaiduTranslator) translateDirect(ctx context.Context, q, sl, tl string) (response *translation.BatchResult, err error) {
 	started := time.Now()
+	observation := metrics.NewUpstreamCall(b.MetricsService(""), utf8.RuneCountInString(q))
 	defer func() {
+		observation.Finish(err)
 		count := 0
 		if response != nil {
 			count = len(response.Segments)
 		}
 		logging.UpstreamResult(ctx, "Baidu", "", utf8.RuneCountInString(q), count, started, err)
 	}()
-	data, err := b.translate(ctx, q, sl, tl)
+	data, err := b.translate(ctx, q, sl, tl, observation)
 	if err != nil {
 		return nil, err
 	}
@@ -273,7 +278,7 @@ func parseBaiduResponse(data []byte) (*baiduSuccessResponse, error) {
 }
 
 // translate 调用百度开放平台通用文本翻译接口。
-func (b *BaiduTranslator) translate(ctx context.Context, q, sl, tl string) ([]byte, error) {
+func (b *BaiduTranslator) translate(ctx context.Context, q, sl, tl string, observation *metrics.UpstreamCall) ([]byte, error) {
 	salt := strconv.FormatInt(time.Now().UnixNano(), 10)
 	params := newBaiduTranslationParams(q, sl, tl)
 	values := url.Values{
@@ -289,7 +294,7 @@ func (b *BaiduTranslator) translate(ctx context.Context, q, sl, tl string) ([]by
 	}
 
 	endpoint := b.baseURL + "/api/trans/vip/translate"
-	data, err := b.doRequest(ctx, b.client, http.MethodPost, endpoint, []byte(values.Encode()), "application/x-www-form-urlencoded", nil)
+	data, err := b.doRequest(ctx, b.client, http.MethodPost, endpoint, []byte(values.Encode()), "application/x-www-form-urlencoded", nil, observation)
 	if err != nil {
 		return nil, fmt.Errorf("请求百度翻译失败: %w", err)
 	}

@@ -20,7 +20,7 @@ func (c *CachedTranslationService) TranslateBatch(ctx context.Context, texts []s
 		return translationservice.TranslateBatch(ctx, c.service, texts, sl, tl, model)
 	}
 	identity, _ := json.Marshal([]any{"batch", texts, sl, tl, model})
-	return withFlight(c, c.batchFlights, translation.CloneBatchResult, ctx, string(identity), func() (*translation.BatchResult, func(), error) {
+	return withFlight(c, c.batchFlights, translation.CloneBatchResult, ctx, string(identity), c.MetricsService(model), func() (*translation.BatchResult, func(), error) {
 		return c.translateBatchCached(ctx, texts, sl, tl, model)
 	})
 }

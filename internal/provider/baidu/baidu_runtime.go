@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/obscuraLSQ/translate-services/internal/metrics"
 	"github.com/obscuraLSQ/translate-services/internal/translation"
 )
 
@@ -94,7 +95,7 @@ func (r *baiduRuntime) markRequest() {
 }
 
 // doRequest 统一执行百度 provider 的串行 HTTP 请求。调用方只负责构造 endpoint、请求体和鉴权头。
-func (r *baiduRuntime) doRequest(ctx context.Context, client *http.Client, method, endpoint string, body []byte, contentType string, headers map[string]string) ([]byte, error) {
+func (r *baiduRuntime) doRequest(ctx context.Context, client *http.Client, method, endpoint string, body []byte, contentType string, headers map[string]string, observation *metrics.UpstreamCall) ([]byte, error) {
 	if err := r.acquireRequest(ctx); err != nil {
 		return nil, err
 	}
@@ -110,6 +111,7 @@ func (r *baiduRuntime) doRequest(ctx context.Context, client *http.Client, metho
 		req.Header.Set(key, value)
 	}
 	r.markRequest()
+	observation.Start()
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err

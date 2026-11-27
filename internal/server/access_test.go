@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-		"testing"
+	"testing"
 
 	"github.com/labstack/echo/v4"
 	"github.com/obscuraLSQ/translate-services/internal/config"
@@ -16,7 +16,7 @@ func TestAccessAndBodyLimit(t *testing.T) {
 		unknown    bool
 		status     int
 	}{
-		{"", "ok", false, 401}, {"Bearer wrong", "ok", false, 401},
+		{"", "ok", false, 401}, {"Bearer wrong", "ok", false, 401}, {"Bearer TEST-TOKEN", "ok", false, 401},
 		{"Bearer test-token", "1234", false, 200},
 		{"Bearer test-token", "12345", false, 413},
 		{"Bearer test-token", "12345", true, 413},

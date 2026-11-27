@@ -7,7 +7,7 @@
 - **协议兼容**：支持 KISS 自定义批量协议和 IDEA Translation 3.9.3 Google v1 文本协议。
 - **多提供商抽象**：通过 `internal/app` 选择并装配翻译后端，目前内置 DeepLX 和百度翻译。
 - **稳健服务**：支持请求日志、超时、Body 限流、优雅停机与健康检查。
-- **监控可观测**：内建 `/metrics`，以 Prometheus 形式导出关键指标。
+- **监控可观测**：内建 `/metrics`，Compose 自动配置 Prometheus 采集与 Grafana 中文监控仪表盘。
 
 ## 环境要求
 
@@ -15,6 +15,10 @@
 - 可用的 DeepLX/第三方翻译服务（需有效 API Key）。
 
 ## 快速开始
+
+本机 Docker 部署：已有有效的 `config.yaml` 时，启动 Docker 后在仓库根目录执行 `docker compose up -d --build`。KISS 使用 `http://127.0.0.1:60024/translate/batch`，IDEA 使用基地址 `http://127.0.0.1:60024/idea`。**监控仪表盘为 `http://127.0.0.1:3000`**，Prometheus 临时查询为 `http://127.0.0.1:9090`。端口仅发布到本机，默认不需要令牌；配置和日常操作见 [本机 Docker 部署](docs/DOCKER_LOCAL.md)。
+
+直接运行 Go 程序：
 
 ```bash
 # 1. 安装依赖
@@ -24,20 +28,18 @@ go mod download
 cp config.example.yaml config.yaml
 
 # 3. 运行服务
-go run ./cmd/...   # 当前仓库直接执行: go run .
+go run .
 ```
 
 > 默认监听 `:8080`。生产环境中建议使用 `CONFIG_FILE` 或环境变量管理密钥，避免将 Key 写死在仓库中。
 
 ## 配置说明
 
-配置文件默认读取根目录 `config.yaml`，可通过 `CONFIG_FILE` 指定其他路径。配置文件不存在或读取失败时启动报错，不会自动加载示例配置。将 `config.example.yaml` 复制为本地 `config.yaml` 后填写密钥；该本地文件已加入 Git 忽略规则。HTTP Bearer 鉴权令牌在 `server.access_token` 配置，也可用 `ACCESS_TOKEN` 环境变量覆盖。核心字段如下：
+配置文件默认读取根目录 `config.yaml`，可通过 `CONFIG_FILE` 指定其他路径。配置文件不存在或读取失败时启动报错，不会自动加载示例配置。将 `config.example.yaml` 复制为本地 `config.yaml` 后填写翻译服务密钥；该本地文件已加入 Git 忽略规则。HTTP Bearer 鉴权令牌只从 `ACCESS_TOKEN` 环境变量读取，YAML 中的 `server.access_token` 不生效。核心字段如下：
 
 ```yaml
 port: "8080"            # 服务监听端口，亦可用环境变量 PORT 覆盖
 debug: false            # 控制日志级别
-server:
-  access_token: ""       # 可选：HTTP Bearer 令牌；可用 ACCESS_TOKEN 环境变量覆盖
 translation:
   service_type: baidu   # 一次性选择翻译厂商：baidu 或 deeplx
   api_key: "xxx"        # service_type=deeplx 时填写
@@ -54,6 +56,8 @@ translation:
     reference: ""
 ```
 
+启用 HTTP 鉴权时，在启动服务的进程环境中设置 `ACCESS_TOKEN`。PowerShell：`$env:ACCESS_TOKEN = "your-token"`；bash：`export ACCESS_TOKEN="your-token"`。留空或未设置时不启用鉴权。
+
 百度通用文本翻译在单个服务进程内串行请求，间隔至少 1 秒；单次文本不超过 2000 个 Unicode 字符和 6000 字节。浏览器插件会拆分长文本，直接调用接口时请自行控制长度。详见[百度接口说明](docs/baidu-translation-api.md)。
 
 环境变量覆盖优先于文件，支持：
@@ -61,6 +65,7 @@ translation:
 | 变量 | 作用 |
 | ---- | ---- |
 | `PORT` / `DEBUG` | 覆盖监听端口与调试开关 |
+| `ACCESS_TOKEN` | 可选 HTTP Bearer 令牌；未设置或为空时不启用鉴权 |
 | `TRANSLATION_SERVICE` / `DEEPLX_SERVICE` | 指定翻译后端类型 |
 | `TRANSLATION_API_KEY` / `DEEPLX_API_KEY` | 配置 API Key |
 | `TRANSLATION_BASE_URL` / `DEEPLX_BASE_URL` | 覆盖翻译后端地址 |
@@ -115,7 +120,7 @@ KISS 聚合和单条 Hook 配置见 [KISS Translator Hook 配置](docs/KISS_TRAN
 | 方法 | 路径 | 描述 |
 | ---- | ---- | ---- |
 | `GET` | `/healthz` | 返回 `status` 与 `uptime`，供探活使用 |
-| `GET` | `/metrics` | 暴露 Prometheus 指标（需配合 `echoprometheus` 中间件） |
+| `GET` | `/metrics` | 暴露统一 Prometheus 指标，设置令牌时需要 Bearer 鉴权 |
 
 IDEA Translation **3.9.3** 接入方式见 [专用说明](docs/IDEA_TRANSLATION.md)。
 
@@ -127,7 +132,7 @@ Redis 翻译缓存默认有效期为 3 天（`cache.ttl: "72h"`），缓存键�
 
 - 使用 Zerolog 记录结构化请求日志，自动附带 `request_id`。
 - Echo 中间件提供 `2MB` Body 限制、`12s` 超时与 panic 恢复。
-- Prometheus 中间件自动统计 HTTP 指标，可直接 scrape `/metrics`。
+- `internal/metrics` 全局单例统一统计 HTTP、实际服务调用、字符数、缓存、降级及月度探测。业务指标统一用 `translation_` 前缀，以 `service` 标签区分实际服务；运行时长与内存计数随进程重启重置，见 [监控指标](docs/METRICS.md)。
 
 ## 项目结构速览
 
@@ -137,6 +142,7 @@ Redis 翻译缓存默认有效期为 3 天（`cache.ttl: "72h"`），缓存键�
 ├── internal/config        # 配置解析与校验
 ├── internal/app           # 厂商实例创建、缓存包装、降级链与资源生命周期
 ├── internal/server        # Echo 服务、路由、中间件与 Handler
+├── internal/metrics       # 中立指标名、进程级 Registry 与跨包统计
 ├── internal/translation   # 底层翻译契约、响应类型与结构校验（仅依赖标准库）
 ├── internal/service       # 通用批量编排：原生批量或逐条调用
 ├── internal/provider/baidu # 百度文本、NMT/LLM 与额度降级
@@ -166,6 +172,6 @@ q 必填且最多 6000 个 Unicode 字符；sl、tl 必填，tl 不允许 auto�
 
 server.max_body_bytes 设置请求体最大字节数，默认 131072；包含编码开销，超限返回 413，无 Content-Length 同样受限。
 
-server.access_token 或环境变量 ACCESS_TOKEN 设置静态 token，环境变量优先。客户端发送 Authorization: Bearer <token>。非空 token 启用认证，除 `/healthz` 和 `GET /idea/v1/translate` 外所有接口均需认证，错误返回 401；留空不启用。token 不支持查询参数传递。
+环境变量 `ACCESS_TOKEN` 设置静态令牌。客户端发送 `Authorization: Bearer <token>`；非空令牌启用认证，除 `/healthz` 和 `GET /idea/v1/translate` 外所有接口均需认证，错误返回 401；留空或未设置时不启用鉴权。令牌不支持写入 YAML 或通过查询参数传递。
 
 IDEA Translation **3.9.3** 的 Google 自定义服务器填写 `http://localhost:60024/idea`，插件自动请求 `/idea/v1/translate`。这个独立文本入口跳过 Bearer 鉴权，KISS 批量接口仍需鉴权；详见 [IDEA 接入说明](docs/IDEA_TRANSLATION.md)。

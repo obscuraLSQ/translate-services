@@ -36,7 +36,7 @@ type Config struct {
 
 // ServerConfig 服务器配置 (超时与性能相关喵～)
 type ServerConfig struct {
-	AccessToken       string `yaml:"access_token"`
+	AccessToken       string `yaml:"-"` // 仅由 ACCESS_TOKEN 环境变量设置
 	MaxBodyBytes      int64  `yaml:"max_body_bytes"`
 	RequestTimeout    int    `yaml:"request_timeout"`    // 翻译请求超时 (秒)，默认 8
 	MiddlewareTimeout int    `yaml:"middleware_timeout"` // 中间件超时 (秒)，默认 12

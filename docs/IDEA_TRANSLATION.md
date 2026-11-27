@@ -8,7 +8,7 @@ http://localhost:60024/idea
 
 填写服务基地址即可。3.9.3 会自动追加 `/v1/translate`，实际访问 `GET /idea/v1/translate`。KISS 使用独立的 `/translate/batch` 批量协议。
 
-| 客户端入口 | 协议 | 配置了 `server.access_token` 时 |
+| 客户端入口 | 协议 | 配置了 `ACCESS_TOKEN` 时 |
 |---|---|---|
 | IDEA 3.9.3：`GET /idea/v1/translate` | Google v1 查询参数和响应对象 | 跳过 Bearer 鉴权 |
 | KISS：`POST /translate/batch` | `{texts,from,to}` → `[{text,src}]` | 必须提供 Bearer 令牌 |

@@ -3,7 +3,7 @@
 KISS 的聚合与单条请求统一发到 `POST /translate/batch`。单条请求也以单元素 `texts` 数组发送，不再调用 Google 单条路由。
 
 - URL：`http://<服务地址>:60024/translate/batch`
-- API Key：填写服务端 `server.access_token`；未启用令牌时留空
+- API Key：填写服务进程的 `ACCESS_TOKEN` 环境变量值；未启用令牌时留空
 
 **Request Hook**
 
@@ -56,6 +56,6 @@ async ({ res, texts }) => {
 
 后端响应是按输入顺序排列的 `[{"text":"译文","src":"en"}]`。原始空白或清洗后为空的段落会原样回填。Hook 不负责重试拆批；百度降级在服务端以整批处理并校验各层结果。
 
-访问令牌启用时，请求 Hook 将插件 API Key 作为 `Authorization: Bearer <token>` 发送。访问控制、请求体上限和百度批次限制仍由后端执行。
+访问令牌启用时，请求 Hook 将与服务端 `ACCESS_TOKEN` 相同的插件 API Key 作为 `Authorization: Bearer <token>` 发送。访问控制、请求体上限和百度批次限制仍由后端执行。
 
 本地校验：`node scripts/test_kiss_hooks.cjs`，不访问真实翻译服务。

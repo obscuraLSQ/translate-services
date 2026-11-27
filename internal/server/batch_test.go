@@ -14,7 +14,6 @@ import (
 	"github.com/obscuraLSQ/translate-services/internal/provider/baidu"
 	"github.com/obscuraLSQ/translate-services/internal/translation"
 	"github.com/obscuraLSQ/translate-services/internal/translator"
-	"github.com/prometheus/client_golang/prometheus"
 )
 
 type batchTestProvider struct {
@@ -83,10 +82,6 @@ func requestBatch(t *testing.T, s *Server, payload any, token string) *httptest.
 
 func newBatchTestServer(t *testing.T, cfg *config.Config, service translator.TranslationService) *Server {
 	t.Helper()
-	// Each server registers its metrics at construction; isolate test registries.
-	previous := prometheus.DefaultRegisterer
-	prometheus.DefaultRegisterer = prometheus.NewRegistry()
-	defer func() { prometheus.DefaultRegisterer = previous }()
 	s, err := New(cfg, nil, &Dependencies{TranslationService: service})
 	if err != nil {
 		t.Fatal(err)

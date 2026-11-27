@@ -1,0 +1,14 @@
+# Grafana datasource provisioning. Prometheus reads monitoring/prometheus.yml.
+apiVersion: 1
+
+datasources:
+  - name: Translation Prometheus
+    uid: translation-prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
+    jsonData:
+      httpMethod: POST
+      timeInterval: 15s

@@ -210,7 +210,10 @@ func TestBatchMonthlyProbeOnlyClearsAfterFirstValidResult(t *testing.T) {
 				cached := &fallbackTestProvider{fn: func() (*translation.Response, error) {
 					return nil, &BaiduAPIError{Code: BaiduCodeQuotaExhausted, Message: "quota"}
 				}}
-				probe := &fallbackTestProvider{fn: func() (*translation.Response, error) { return test.result, nil }}
+				probe := &fallbackTestProvider{fn: func() (*translation.Response, error) {
+					requireCircuitMetric(t, "quota_probe_in_progress", 1)
+					return test.result, nil
+				}}
 				fallback := &fallbackTestProvider{fn: func() (*translation.Response, error) { return batchResponse("fallback1", "fallback2"), nil }}
 				var service *BaiduFallbackService
 				var err error
@@ -228,6 +231,7 @@ func TestBatchMonthlyProbeOnlyClearsAfterFirstValidResult(t *testing.T) {
 				if err != nil || !service.exhausted {
 					t.Fatalf("expected quota circuit: %v", err)
 				}
+				requireCircuitMetric(t, "quota_circuit_open", 1)
 				cached.fn = func() (*translation.Response, error) { return batchResponse("cached1", "cached2"), nil }
 				now = service.nextProbe
 				eligibleAt := service.nextProbe
@@ -242,12 +246,19 @@ func TestBatchMonthlyProbeOnlyClearsAfterFirstValidResult(t *testing.T) {
 					t.Fatal("first monthly result must come from uncached probe")
 				}
 				if test.clears {
+					requireCircuitMetric(t, "quota_circuit_open", 0)
+					requireCircuitMetric(t, "quota_next_probe_timestamp_seconds", 0)
 					if !service.nextProbe.IsZero() || response.Segments[0].Text != "probe1" {
 						t.Fatalf("probe not accepted: %v", response)
 					}
 				} else if !service.nextProbe.Equal(eligibleAt) || response.Segments[0].Text != "fallback1" {
 					t.Fatal("invalid first probe must keep circuit open and remain eligible")
 				}
+				if !test.clears {
+					requireCircuitMetric(t, "quota_circuit_open", 1)
+					requireCircuitMetric(t, "quota_next_probe_timestamp_seconds", float64(eligibleAt.Unix()))
+				}
+				requireCircuitMetric(t, "quota_probe_in_progress", 0)
 			})
 		}
 	}

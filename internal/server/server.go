@@ -7,13 +7,13 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/labstack/echo-contrib/echoprometheus"
 	"github.com/labstack/echo/v4"
 	"github.com/labstack/echo/v4/middleware"
 	"github.com/rs/zerolog"
 
 	"github.com/obscuraLSQ/translate-services/internal/config"
 	"github.com/obscuraLSQ/translate-services/internal/logging"
+	"github.com/obscuraLSQ/translate-services/internal/metrics"
 	"github.com/obscuraLSQ/translate-services/internal/translation"
 )
 
@@ -23,7 +23,6 @@ type Server struct {
 	translationService translation.TranslationService
 	config             *config.Config
 	logger             *zerolog.Logger
-	startedAt          time.Time
 }
 
 type Dependencies struct {
@@ -53,7 +52,6 @@ func New(cfg *config.Config, logger *zerolog.Logger, deps *Dependencies) (*Serve
 		translationService: service,
 		config:             cfg,
 		logger:             logger,
-		startedAt:          time.Now(),
 	}
 
 	s.configureMiddleware()
@@ -76,7 +74,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 func (s *Server) healthHandler(c echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]interface{}{
 		"status": "ok",
-		"uptime": time.Since(s.startedAt).Seconds(),
+		"uptime": metrics.UptimeSeconds(),
 	})
 }
 
@@ -88,6 +86,7 @@ func (s *Server) configureMiddleware() {
 	}
 	s.echo.HideBanner = true
 	s.echo.HidePort = true
+	s.echo.Use(monitorRequests)
 	s.echo.Use(middleware.RequestID())
 	s.echo.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
@@ -147,7 +146,6 @@ func (s *Server) configureMiddleware() {
 		},
 	}))
 
-	s.echo.Use(echoprometheus.NewMiddleware("deeplx"))
 }
 
 // registerRoutes 注册路由，参数: 无（使用接收者），返回: 无
@@ -155,5 +153,5 @@ func (s *Server) registerRoutes() {
 	s.echo.POST("/translate/batch", s.translateBatchHandler)
 	s.echo.GET(ideaV1Route, s.ideaTranslateHandler)
 	s.echo.GET("/healthz", s.healthHandler)
-	s.echo.GET("/metrics", echoprometheus.NewHandler())
+	s.echo.GET("/metrics", echo.WrapHandler(metrics.Handler()))
 }

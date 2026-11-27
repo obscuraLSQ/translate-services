@@ -2,6 +2,23 @@
 
 Add new records at the top. Keep old records and mark replaced decisions as `Superseded`.
 
+## ADR-005: Share Neutral Process Metrics Without Business Dependencies
+
+- Date: 2026-11-26
+- Status: Accepted
+
+### Context
+
+Hardcoded DeepLX HTTP metrics cannot distinguish actual Baidu fallback tiers or report cache/probe behavior consistently across packages.
+
+### Decision
+
+Use a global process singleton in `internal/metrics` with its own Prometheus Registry. Only standard-library and Prometheus imports are allowed there. HTTP, app, cache and provider packages call its functions; monitoring never imports them. Use neutral `translation_` metric names and fixed actual-service labels resolved by providers, not raw request/model values.
+
+### Consequences
+
+All servers in a process share counters and a monotonic uptime clock; restarting resets in-memory monitoring. HTTP requests, sent attempts, Redis hits and shared results have distinct counters. Circuit gauges update under their owner's lock; only validated probes count as successful recovery. Monitoring performs no active translation probes and introduces no scheduler or persistence. Removing the old `deeplx_` HTTP metrics requires dashboard query migration; service availability while offline is determined by Prometheus scrape `up`.
+
 ## ADR-004: Keep Transient Failover Separate From Monthly Quota Circuits
 
 - Date: 2026-11-08

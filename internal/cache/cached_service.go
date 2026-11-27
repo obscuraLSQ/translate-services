@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/obscuraLSQ/translate-services/internal/logging"
+	"github.com/obscuraLSQ/translate-services/internal/metrics"
 	"github.com/obscuraLSQ/translate-services/internal/translation"
 	"github.com/rs/zerolog"
 )
@@ -88,6 +89,7 @@ func NewCachedTranslationService(
 	for _, opt := range opts {
 		opt(c)
 	}
+	metrics.SetCacheEnabled(c.MetricsService(""), c.enabled && c.cache != nil)
 
 	return c
 }
@@ -114,7 +116,7 @@ func (c *CachedTranslationService) TranslateWithModel(
 	}
 	// 精确请求身份包括 dt 与原始文本，避免合并不同响应形状或原文的调用。
 	identity, _ := json.Marshal([]any{"single", q, sl, tl, model, dt})
-	return c.withCacheFlight(ctx, string(identity), func() (*translation.Response, func(), error) {
+	return c.withCacheFlight(ctx, string(identity), model, func() (*translation.Response, func(), error) {
 		return c.translateSingleCached(ctx, q, sl, tl, dt, model)
 	})
 }
@@ -188,6 +190,10 @@ func (c *CachedTranslationService) uniqueCacheKeyVariants(variants []translation
 // GetName 返回服务名称
 func (c *CachedTranslationService) GetName() string {
 	return "cached-" + c.service.GetName()
+}
+
+func (c *CachedTranslationService) MetricsService(model string) string {
+	return metrics.ServiceName(c.service, model)
 }
 
 // NormalizeSingleResponse 保持缓存包装器与底层 provider 的单条归一化能力一致。
@@ -387,6 +393,7 @@ func (c *CachedTranslationService) Close() error {
 
 // cacheResult reports no text-derived key, input or output.
 func (c *CachedTranslationService) cacheResult(ctx context.Context, hit bool, mode, model string) {
+	metrics.ObserveCache(c.MetricsService(model), mode, hit)
 	logging.FromContext(ctx, c.logger).Info().Str("provider", logging.Label(c.service.GetName())).
 		Str("model", logging.Label(model)).Str("mode", mode).Bool("cache_hit", hit).Msg("translation_cache")
 }

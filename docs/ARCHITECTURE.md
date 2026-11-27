@@ -1,10 +1,14 @@
 # Architecture
 
-Last verified: 2026-11-22
+Last verified: 2026-11-27
 
 ## System Overview
 
 The executable loads `config.Config`, creates a structured logger and `server.Server`, then starts an Echo HTTP server. `app.New` selects a `translation.TranslationService`, applies per-provider Redis caching and Baidu fallback, then main injects the assembled service into the HTTP server.
+
+Local Docker deployment uses a multi-stage Go build and an Alpine runtime with HTTPS roots and a nonroot user. `compose.yaml` publishes only `127.0.0.1:60024`, mounts config read-only, supplies optional `ACCESS_TOKEN`, rotates logs and allows 20 seconds for shutdown. Build context excludes runtime config. No Redis container is bundled. See `DOCKER_LOCAL.md`.
+
+Compose runs pinned Prometheus/Grafana on loopback 9090/3000. Prometheus scrapes `translator:60024` every 15 seconds with the optional token and private runtime credentials, retaining 7-day/512-MB history in a volume. Read-only `monitoring/grafana` files provision a Prometheus datasource and 24-query Chinese dashboard as the anonymous Viewer homepage; Grafana has its own volume. Application counters/uptime still reset on process restart.
 
 ## Components
 
@@ -20,10 +24,11 @@ The executable loads `config.Config`, creates a structured logger and `server.Se
 | Baidu adapters | Signed form and API-key JSON requests, language mapping, throttling/limits | `internal/provider/baidu` | Implemented |
 | Baidu fallback | Nested general -> nmt -> llm routing, independent monthly machine-tier probes | `internal/provider/baidu/baidu_fallback.go` | Implemented |
 | Cache decorator | Redis lookup/write around provider calls | `internal/cache` | Implemented |
+| Metrics | Process singleton Registry, neutral metrics and HTTP exposition | `internal/metrics` | Implemented |
 
 ## Data Flow
 
-1. `main` loads `config.yaml` (or `CONFIG_FILE`) and applies environment overrides. A missing/unreadable file is an error; `config.example.yaml` is never loaded automatically. `server.access_token` configures HTTP Bearer auth and `ACCESS_TOKEN` overrides it.
+1. `main` loads `config.yaml` (or `CONFIG_FILE`) and applies environment overrides. A missing/unreadable file is an error; `config.example.yaml` is never loaded automatically. HTTP Bearer auth is configured only through `ACCESS_TOKEN`; YAML does not load a token.
 2. `app.New` creates the selected provider and shared Redis connection. With `baidu_fallback_enabled`, it nests two `BaiduFallbackService` instances: general text -> nmt -> llm. General, nmt and llm use separate adapter instances and cache decorators. Both machine-tier probes bypass Redis. Model-layer calls are pinned to `nmt` and `llm` even when request/configuration specifies another model; direct provider mode preserves model selection.
 3. Echo middleware applies recovery, request IDs, a 2 MB body limit, timeout, request logging, and Prometheus instrumentation.
 4. `GET /idea/v1/translate` accepts IDEA Translation 3.9.3 Google v1 query fields and adapts a one-segment neutral result to the plugin response. `POST /translate/batch` accepts KISS's ordered text array and returns neutral `{text,src}` objects. Both call the same batch orchestration and provider/fallback/cache chain; only the IDEA adapter emits Google v1 response fields.
@@ -55,14 +60,16 @@ Single cache values retain their existing flattened format. Batch values seriali
 
 ## External Dependencies
 
-Echo handles HTTP, middleware, and routing; `echoprometheus` exposes metrics; Zerolog provides structured logs; go-redis connects to Redis; YAML parsing loads configuration. DeepLX and Baidu are remote translation APIs.
+Echo handles HTTP, middleware and routing; Prometheus client_golang exposes metrics through `internal/metrics`; Zerolog provides logs; go-redis connects to Redis; YAML parsing loads configuration. DeepLX and Baidu are remote APIs.
 
 ## Cross-Cutting Constraints
 
-Provider calls honor request context and configured timeouts. Baidu enforces upstream size limits and serializes requests per adapter instance, with a shared 100 ms minimum interval policy for both general and LLM translation. Secrets are configuration inputs and must not be stored in project memory or source control.
+HTTP, app, cache and providers depend one-way on `internal/metrics`, which imports no business packages. Its process singleton owns an independent Registry, start time and collectors. Business names use `translation_`; providers resolve fixed actual-service labels through optional `MetricsService(model)`, forwarded by cache. HTTP counters exclude scrapes/health; upstream attempts exclude queue cancellations/cache/shared results. Circuit gauges follow locked owner state and validated probe results. Uptime/counters reset on restart; scrape `up` detects offline processes. See [metric definitions](METRICS.md).
+
+Provider calls honor request context and configured timeouts. Baidu enforces upstream size limits and serializes requests per adapter instance, with a shared 100 ms minimum interval policy for both general and LLM translation. Provider credentials are configuration inputs; HTTP Bearer auth uses only the `ACCESS_TOKEN` environment variable. Secrets must not be stored in project memory or source control.
 
 Translation logs contain metadata only, at DEBUG as well as INFO/WARN/ERROR: no original/translated text, summaries, IPs, cache keys, full URLs/query strings, raw errors or panic values/stacks. HTTP request IDs propagate via context to provider/cache/fallback events. Handler completion records languages, input characters, duration/status and batch original/submitted/returned counts; upstream events identify the actual provider/model and raw returned segment count before batch normalization/validation. Cache events report hit/miss (shared-flight reuse is a separate DEBUG event); fallback events record typed failure reason, probe flag and whether the request advances. Error logging extracts categories/numeric codes/status without formatting messages. HTTP translation responses and cache values are unchanged. See [logging fields](LOGGING.md).
 
 All Baidu adapters preserve English source hints (`en`, including existing `en-US`/`en-GB` aliases) and replace other source hints with `auto` before upstream calls and in-flight merging. Single-cache lookup keys use the same source policy; batch cache keys continue to isolate the requested source. Target mapping and upstream-detected response languages remain unchanged. This mitigates incorrect client language hints without adding retries or changing fallback error classification.
 
-Request boundary: q is required and limited to 6000 Unicode characters; sl/tl are required and tl cannot be auto. server.max_body_bytes defaults to 131072 bytes. Optional server.access_token / ACCESS_TOKEN protects all routes except /healthz and GET /idea/v1/translate.
+Request boundary: KISS accepts ordered text arrays; IDEA `query.text` is limited to 6000 Unicode characters and requires a target language other than `auto`. server.max_body_bytes defaults to 131072 bytes. Nonempty `ACCESS_TOKEN` protects all routes except /healthz and GET /idea/v1/translate.

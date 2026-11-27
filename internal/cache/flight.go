@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/obscuraLSQ/translate-services/internal/logging"
+	"github.com/obscuraLSQ/translate-services/internal/metrics"
 	"github.com/obscuraLSQ/translate-services/internal/translation"
 )
 
@@ -16,12 +17,12 @@ type cacheFlight[T any] struct {
 
 // withCacheFlight 合并缓存查询和翻译；结果就绪立即广播，但直到异步写入结束才移除记录。
 // load 返回可选的写入函数；命中缓存或调用失败时不安排写入。
-func (c *CachedTranslationService) withCacheFlight(ctx context.Context, key string, load func() (*translation.Response, func(), error)) (*translation.Response, error) {
-	return withFlight(c, c.flights, translation.CloneResponse, ctx, key, load)
+func (c *CachedTranslationService) withCacheFlight(ctx context.Context, key, model string, load func() (*translation.Response, func(), error)) (*translation.Response, error) {
+	return withFlight(c, c.flights, translation.CloneResponse, ctx, key, c.MetricsService(model), load)
 }
 
 // withFlight preserves ready results until bounded asynchronous cache writes finish.
-func withFlight[T any](c *CachedTranslationService, flights map[string]*cacheFlight[T], clone func(*T) *T, ctx context.Context, key string, load func() (*T, func(), error)) (*T, error) {
+func withFlight[T any](c *CachedTranslationService, flights map[string]*cacheFlight[T], clone func(*T) *T, ctx context.Context, key, service string, load func() (*T, func(), error)) (*T, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -34,6 +35,7 @@ func withFlight[T any](c *CachedTranslationService, flights map[string]*cacheFli
 		logging.FromContext(ctx, c.logger).Debug().Bool("shared_flight", true).Msg("translation_shared_flight")
 		select {
 		case <-flight.done:
+			metrics.ObserveShared(service, "redis")
 			logging.FromContext(ctx, c.logger).Debug().Bool("coalesced", true).Msg("translation_shared")
 			return clone(flight.response), flight.err
 		case <-ctx.Done():

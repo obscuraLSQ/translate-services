@@ -10,6 +10,7 @@ import (
 	"github.com/obscuraLSQ/translate-services/internal/cache"
 	"github.com/obscuraLSQ/translate-services/internal/config"
 	"github.com/obscuraLSQ/translate-services/internal/logging"
+	"github.com/obscuraLSQ/translate-services/internal/metrics"
 	"github.com/obscuraLSQ/translate-services/internal/translation"
 	"github.com/rs/zerolog"
 )
@@ -59,6 +60,7 @@ func newServices(cfg *config.Config, logger *zerolog.Logger, createCache func(co
 		}
 	}
 	withCache := func(provider translation.TranslationService) translation.TranslationService {
+		metrics.SetCacheEnabled(metrics.ServiceName(provider, ""), services.cache != nil)
 		if services.cache == nil {
 			return provider
 		}

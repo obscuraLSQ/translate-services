@@ -172,6 +172,7 @@ server:
 	}
 
 	t.Setenv("CONFIG_FILE", path)
+	t.Setenv("ACCESS_TOKEN", "")
 	cfg, err := Load()
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
@@ -185,8 +186,8 @@ server:
 		cfg.Translation.BaseURL != "https://custom.example.com" {
 		t.Fatalf("Load() 未解析 translation 字段: %#v", cfg.Translation)
 	}
-	if cfg.Server.AccessToken != "file-token" {
-		t.Fatal("Load() 未读取 server.access_token")
+	if cfg.Server.AccessToken != "" {
+		t.Fatal("Load() 不应从 YAML 读取 server.access_token")
 	}
 }
 
@@ -221,7 +222,25 @@ func TestLoadEnvOverrides(t *testing.T) {
 		t.Fatalf("环境变量未覆盖 translation 字段: %#v", cfg.Translation)
 	}
 	if cfg.Server.AccessToken != "env-token" {
-		t.Fatal("ACCESS_TOKEN 未覆盖 YAML 中的 access token")
+		t.Fatal("Load() 未读取 ACCESS_TOKEN")
+	}
+}
+
+func TestLoadAccessTokenRequiresEnvironmentVariable(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	if err := os.WriteFile(path, []byte("port: \"8080\"\nserver:\n  access_token: yaml-token\n"), 0o600); err != nil {
+		t.Fatalf("写入配置文件失败: %v", err)
+	}
+	t.Setenv("CONFIG_FILE", path)
+	t.Setenv("ACCESS_TOKEN", "")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.Server.AccessToken != "" {
+		t.Fatalf("YAML token must be ignored, got %q", cfg.Server.AccessToken)
 	}
 }
 

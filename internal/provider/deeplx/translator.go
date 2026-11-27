@@ -12,6 +12,7 @@ import (
 
 	"github.com/obscuraLSQ/translate-services/internal/httpclient"
 	"github.com/obscuraLSQ/translate-services/internal/logging"
+	"github.com/obscuraLSQ/translate-services/internal/metrics"
 )
 
 // TranslationRequest 翻译请求结构，参数: 无，返回: 无
@@ -216,8 +217,10 @@ func (t *DeepLXTranslator) doRequest(ctx context.Context, req TranslationRequest
 		}
 
 		// 发送 HTTP 请求并读取响应
-		statusCode, body, err := doHTTP(reqCtx, t.httpClient, http.MethodPost, url, jsonData)
+		observation := metrics.NewUpstreamCall("deeplx", utf8.RuneCountInString(req.Text))
+		statusCode, body, err := doHTTP(reqCtx, t.httpClient, http.MethodPost, url, jsonData, observation)
 		if err != nil {
+			observation.Finish(err)
 			if cancel != nil {
 				cancel()
 			}
@@ -238,6 +241,7 @@ func (t *DeepLXTranslator) doRequest(ctx context.Context, req TranslationRequest
 
 		// 检查状态码
 		if statusCode != http.StatusOK {
+			observation.Finish(fmt.Errorf("upstream HTTP status %d", statusCode))
 			lastErr = fmt.Sprintf("HTTP %d: %s", statusCode, string(body))
 			if t.shouldRetryStatus(statusCode) && attempt < t.maxRetryAttempt {
 				time.Sleep(t.backoff(attempt))
@@ -252,6 +256,7 @@ func (t *DeepLXTranslator) doRequest(ctx context.Context, req TranslationRequest
 		// 解析响应
 		var translationResp TranslationResponse
 		if err := json.Unmarshal(body, &translationResp); err != nil {
+			observation.Finish(err)
 			lastErr = fmt.Sprintf("解析响应失败: %v", err)
 			if attempt < t.maxRetryAttempt {
 				time.Sleep(t.backoff(attempt))
@@ -263,6 +268,11 @@ func (t *DeepLXTranslator) doRequest(ctx context.Context, req TranslationRequest
 			}
 		}
 
+		if strings.TrimSpace(translationResp.Data) == "" {
+			observation.Finish(fmt.Errorf("empty upstream translation"))
+		} else {
+			observation.Finish(nil)
+		}
 		return &TranslationResult{
 			Success:        true,
 			TranslatedText: translationResp.Data,

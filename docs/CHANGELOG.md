@@ -6,9 +6,17 @@ This file records concise, meaningful changes. It is not a session transcript.
 
 ### Changed
 
+- Rename Grafana's datasource provisioning file to `grafana-datasources.yml`, distinguishing it from Prometheus's scrape config and avoiding filename-based schema confusion. Preserve datasource UID and mounts; document which service reads each YAML.
+
+- Replace hardcoded DeepLX HTTP instrumentation with a global `internal/metrics` Registry using neutral `translation_` names and actual-provider/model-tier labels. Add upstream attempts/characters/timings, Redis/shared-result counters, quota circuit/probe state, fallback reasons and invalid-result counts. Share process uptime with health checks; reset monitoring on restart. Local regressions cover routing, first-result probe validation, cache accounting and fresh subprocesses; no paid API calls.
+
+- Add local-only Docker deployment: multi-stage build, loopback port publishing, read-only runtime config, optional environment token, automatic restart and bounded logs. Keep IDEA enabled; no additional IP/auth system or Redis container.
+
 - Remove KISS's legacy `/translate_a/single` route; KISS single and aggregate Hook calls use `/translate/batch`, with single input represented as one text. Keep `/idea/v1/translate` as the sole Google v1 HTTP adapter for IDEA Translation 3.9.3. DeepLX now returns provider unsuccessful/empty results as errors instead of silently returning source text; no further DeepLX maintenance is included.
 
-- Require a runtime config file instead of automatically loading `config.example.yaml`; document config-driven Bearer authentication and ignore local `config.yaml`.
+- Configure HTTP Bearer auth only from `ACCESS_TOKEN`; ignore YAML `server.access_token` and compare the supplied Bearer value directly with the environment value.
+
+- Require a runtime config file instead of automatically loading `config.example.yaml`; document environment-driven Bearer authentication and ignore local `config.yaml`.
 
 - Remove translation content and sensitive request details from logs at all levels. Add request correlation, completion counts/timing, per-provider responses, cache hit/miss and fallback/probe events; log error categories/numeric codes instead of raw upstream errors. Local regressions cover single/batch success, invalid counts, errors, panic, cache and quota fallback without paid API calls.
 
@@ -23,6 +31,10 @@ This file records concise, meaningful changes. It is not a session transcript.
 - Remove simulated HTML document translation (`POST /translate_a/t`), its element script (`GET /translate_a/element.js`), and unused mock response builders/tests from `internal/server/googlecompat`. Retain Google single-text and KISS batch routes for webpage text nodes. Local route regressions verify retained translations and 404 responses without provider calls for removed endpoints.
 
 ### Added
+
+- Add loopback-only Grafana with an automatically provisioned Prometheus datasource and Chinese monitoring homepage: 24 queries cover online/uptime, HTTP, actual upstream services, characters, Redis/shared results, fallback, quota/probes and invalid results. Use anonymous read-only access, distinguish inactive/disabled states, and verify every panel through Grafana's query API without translation calls. Persist Grafana data separately; keep existing services running.
+
+- Bundle local-only Prometheus in Compose with a pinned image, 15-second authenticated-capable scraping, persistent 7-day/512-MB history settings and loopback port 9090. Verify the running UI/ready endpoints, target UP and live online/uptime queries without calling paid translation APIs. Document the query page and shared environment-token setup; existing translation container is not restarted.
 
 - Add a dedicated unauthenticated `GET /idea/v1/translate` text adapter for IDEA Translation 3.9.3. Reuse single-text validation/providers/cache/fallback, adapt Google v1 fields, and retain Bearer auth on KISS and metrics routes. Local HTTP/privacy tests cover isolation, validation and upstream errors.
 - Complete optional batch dispatch: explicit Baidu text/NMT/LLM aggregation preserves strict count validation; providers without batch support translate nodes sequentially with ordered results and per-node sentence joining. Failures stop without partial results. Local regressions cover native dispatch, cancellation, validation, failed-batch cache exclusion, and real DeepLX adapter success through batch/cache/Google routes; no paid upstream calls. HTTP cleaning/limits and DeepLX failure semantics remain unchanged.

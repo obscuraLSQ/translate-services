@@ -182,6 +182,8 @@ func (g *GoogleTranslator) GetName() string {
 	return g.name
 }
 
+func (*GoogleTranslator) MetricsService(string) string { return "deeplx" }
+
 // IsAvailable 检查服务是否可用，参数: 无，返回: 布尔
 func (g *GoogleTranslator) IsAvailable() bool {
 	// 检查翻译器是否已初始化
