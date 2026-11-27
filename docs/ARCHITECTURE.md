@@ -6,7 +6,7 @@ Last verified: 2026-11-27
 
 The executable loads `config.Config`, creates a structured logger and `server.Server`, then starts an Echo HTTP server. `app.New` selects a `translation.TranslationService`, applies per-provider Redis caching and Baidu fallback, then main injects the assembled service into the HTTP server.
 
-Local Docker deployment uses a multi-stage Go build and an Alpine runtime with HTTPS roots and a nonroot user. `compose.yaml` publishes only `127.0.0.1:60024`, mounts config read-only, supplies optional `ACCESS_TOKEN`, rotates logs and allows 20 seconds for shutdown. Build context excludes runtime config. No Redis container is bundled. See `DOCKER_LOCAL.md`.
+Local Docker uses nonroot Alpine with HTTPS roots. Compose publishes translation on loopback 60024, mounts config read-only, supplies optional `ACCESS_TOKEN` and rotates logs. Private Redis health gates translator startup; environment enables caching at `redis:6379`. Build excludes runtime config; native defaults are unchanged. See `DOCKER_LOCAL.md`.
 
 Compose runs pinned Prometheus/Grafana on loopback 9090/3000. Prometheus scrapes `translator:60024` every 15 seconds with the optional token and private runtime credentials, retaining 7-day/512-MB history in a volume. Read-only `monitoring/grafana` files provision a Prometheus datasource and 24-query Chinese dashboard as the anonymous Viewer homepage; Grafana has its own volume. Application counters/uptime still reset on process restart.
 
@@ -51,6 +51,8 @@ The optional batch interface is independent of the HTTP aggregation protocol: on
 ## Data And Storage
 
 The service has no local application database. Redis is optional and stores provider/model-aware translations with a default 72-hour TTL. Cache failures degrade to direct calls. Fallback circuit state is process-local and is not persisted across restarts or instances. App owns the single shared cache connection: `Services.Close` closes it once, and main invokes it after HTTP shutdown or HTTP startup failure. Cache decorators and the HTTP server do not close this connection. Redis initialization failures continue without caching.
+
+Compose persists AOF/everysec in `redis_data` with 128-MB allkeys-lru; TTL continues offline.
 
 Baidu `recentBaiduCache` is a per-adapter in-flight request map, not a completed-result TTL cache. `beginFlight` registers or finds compatible calls; `finishFlight` publishes the result, closes a notification channel for all waiters, and deletes the current entry after normal success/error returns. Each caller receives a deep response copy.
 

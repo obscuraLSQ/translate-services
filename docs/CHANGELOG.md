@@ -6,6 +6,8 @@ This file records concise, meaningful changes. It is not a session transcript.
 
 ### Changed
 
+- Bundle Redis in local Compose, enable translation caching through existing environment overrides, and wait for Redis health before translator startup. Persist AOF/everysec data in a named volume, use 128-MB allkeys-lru eviction, and publish no Redis port. Preserve native YAML defaults, provider behavior and monthly uncached probes. Verify cache-enabled metrics and persisted values/TTL across Redis container replacement using expiring test keys, without provider calls.
+
 - Rename Grafana's datasource provisioning file to `grafana-datasources.yml`, distinguishing it from Prometheus's scrape config and avoiding filename-based schema confusion. Preserve datasource UID and mounts; document which service reads each YAML.
 
 - Replace hardcoded DeepLX HTTP instrumentation with a global `internal/metrics` Registry using neutral `translation_` names and actual-provider/model-tier labels. Add upstream attempts/characters/timings, Redis/shared-result counters, quota circuit/probe state, fallback reasons and invalid-result counts. Share process uptime with health checks; reset monitoring on restart. Local regressions cover routing, first-result probe validation, cache accounting and fresh subprocesses; no paid API calls.

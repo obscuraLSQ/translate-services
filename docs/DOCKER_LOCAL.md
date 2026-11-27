@@ -23,13 +23,32 @@ Compose 将 `config.yaml` 只读挂载到容器。该文件必须存在；缺失
 - Grafana 固定监控仪表盘：`http://127.0.0.1:3000`，默认进入中文面板，无需登录；直达地址：`http://127.0.0.1:3000/d/translation-overview`。
 - Prometheus 临时查询：`http://127.0.0.1:9090`；抓取目标状态：`http://127.0.0.1:9090/targets`。
 
-## 可选令牌与缓存
+## 可选令牌
 
 本机使用无需设置令牌；未设置 `ACCESS_TOKEN` 时不启用鉴权。若希望 KISS 携带令牌，可在仓库根目录创建被 Git 忽略的 `.env`，写入 `ACCESS_TOKEN=你的令牌`；Compose 会读取并注入容器。KISS 的 API Key 填相同值。IDEA 专用入口仍免鉴权。
 
 宿主机进程环境中的 `ACCESS_TOKEN` 优先于 `.env`。修改令牌后重新执行 `docker compose up -d`，让 Compose 重建受影响的容器。直接运行 Go 程序时不会自动加载 `.env`。
 
-Compose 启动翻译服务、Prometheus 和 Grafana，不附带 Redis。无需 Redis 时在 YAML 中保持 `cache.enabled: false`。如已有运行在宿主机的 Redis，Docker Desktop 下可配置 `cache.addr: host.docker.internal:6379`；容器内的 `localhost` 指向容器自身。
+## Redis 译文缓存
+
+Compose 一起启动 Redis、翻译服务、Prometheus 和 Grafana，无需另行安装或手动启动 Redis。翻译服务等待 Redis 健康检查通过后启动；环境变量 `CACHE_ENABLED=true`、`CACHE_ADDR=redis:6379` 覆盖 YAML 中对应的缓存配置。本地 `config.yaml` 不会被修改，直接运行 Go 程序时仍按原配置加载。
+
+Redis 固定使用 `redis:8.2.11-alpine`，只供 Compose 容器网络访问，不发布宿主机 6379 端口。本机方案未设置 Redis 密码，`config.yaml` 的 `cache.password` 应保持为空。缓存有效期沿用 YAML 的 `cache.ttl`，未配置或为 `0` 时默认 72 小时。
+
+Redis 启用 AOF，每秒同步磁盘，并将 `/data` 保存到 `redis_data` 命名卷；关闭 RDB 定时快照以避免重复持久化。普通重启、重建容器和 `docker compose down` 保留卷内尚未过期的译文；停机期间 TTL 仍会经过。异常断电可能丢失最近约一秒的写入。`docker compose down -v` 会删除缓存和监控的数据卷。
+
+缓存内存淘汰阈值为 128 MB，采用 `allkeys-lru` 在容量紧张时优先淘汰较少使用的键；该值不是 Redis 进程总内存的硬上限。现有并发请求合并、单条/批量缓存及月度探测绕过缓存的行为不变，额度熔断状态仍不持久化。
+
+查看缓存状态，无需调用百度：
+
+```sh
+docker compose ps
+docker compose exec -T redis redis-cli ping
+docker compose exec -T redis redis-cli INFO persistence
+docker compose exec -T redis redis-cli INFO keyspace
+```
+
+`ping` 应返回 `PONG`，持久化信息中 `aof_enabled:1` 表示 AOF 已启用。Grafana 的缓存状态面板可查看各翻译层是否启用缓存；命中量需要实际发生翻译请求后才出现。
 
 ## Prometheus
 

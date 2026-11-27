@@ -5,7 +5,7 @@ Last verified: 2026-11-27
 ## Implemented
 
 - Configuration requires `config.yaml` or `CONFIG_FILE`; missing files error. HTTP auth reads only `ACCESS_TOKEN`; YAML token values are ignored. Local `config.yaml` is Git-ignored.
-- Local Compose exposes translation/Prometheus/Grafana on loopback 60024/9090/3000. File-provisioned Chinese dashboard has 24 queries; anonymous read-only home, optional scrape auth and monitoring volumes. Distinct scrape/datasource YAML filenames. Verified homepage and Grafana query pipeline. See `DOCKER_LOCAL.md`.
+- Compose bundles private Redis and loopback translation/Prometheus/Grafana (60024/9090/3000). Redis health gates translation; environment enables caching at `redis:6379`. AOF/everysec and `redis_data` persist translations; 128-MB allkeys-lru limits growth. 24-query Grafana homepage. See `DOCKER_LOCAL.md`.
 
 - Core contracts/dispatch live in `internal/translation` and `internal/service`.
 - Baidu/DeepLX adapters live in `internal/provider/`; shared HTTP setup is in `internal/httpclient`. `internal/translator` retains aliases/forwarders.
