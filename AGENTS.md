@@ -44,4 +44,6 @@ user-controlled security boundaries.
 - `docs/DECISIONS.md`: at most 4,000 words
 - `docs/CHANGELOG.md`: at most 4,000 words
 
-Run `python scripts/validate.py .` after updating project memory.
+When the local-only `scripts/validate.py` helper is available, run
+`python scripts/validate.py .` after updating project memory. Otherwise verify
+headings, links and the budgets above directly; public CI does not require it.

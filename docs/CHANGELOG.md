@@ -6,6 +6,8 @@ This file records concise, meaningful changes. It is not a session transcript.
 
 ### Changed
 
+- Stop tracking local indexes, Baidu live diagnostics and helper scripts while retaining local copies. Keep reports ignored; remove local-tool dependencies from public CI and update verification/evaluation guidance. CI now runs Go build, vet and full race tests.
+
 - Restructure Baidu evaluation documentation as methodology and reproduction guidance, retaining contextual historical metrics. Move single-node splitting evidence and compatibility history into ADR-007; clarify model overrides and distinguish normalized endpoint counts from upstream counts. No runtime behavior changes.
 
 - Use repository-root image references in the core architecture document to avoid document-directory ambiguity in Markdown previews; OpenIDEA visual confirmation remains pending.

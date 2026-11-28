@@ -10,11 +10,9 @@
 go build ./...
 go vet ./...
 go test -race -count=1 ./...
-python -m unittest discover -s scripts -p "test_evaluate_baidu_batch.py" -v
-python scripts/validate.py .
 ```
 
-业务回归以 `httptest` 模拟百度 HTTP 响应，并用内存中的可控 Cache 模拟命中、损坏和异步写入窗口；不需要真实百度凭据或 Redis。`examples/baidu_llm` 的在线测试需要显式运行配置，不属于默认离线验证。
+业务回归以 `httptest` 模拟百度 HTTP 响应，并用内存中的可控 Cache 模拟命中、损坏和异步写入窗口；不需要真实百度凭据或 Redis。本地诊断示例和辅助脚本不随仓库发布，上述检查不依赖这些文件。
 
 只复现数量校验与首次探测规则：
 
@@ -22,7 +20,7 @@ python scripts/validate.py .
 go test ./internal/provider/baidu -run 'TestBatch(FallbackValidatesEveryTier|MonthlyProbeOnlyClearsAfterFirstValidResult)|TestBaiduBatchHTTPCountFallback' -count=1
 ```
 
-`-race` 需要支持的 C 工具链和 CGO。首次编译缺少依赖时需要下载 Go 模块；测试本身不调用真实百度。[GitHub Actions CI](../.github/workflows/ci.yml) 在 Ubuntu 24.04 上执行这些检查，Go 版本来自 `go.mod`，Python 使用 3.13。工作流使用只读仓库权限，不注入百度凭据、不启用 `-live`；同一分支有新提交时取消旧运行。
+`-race` 需要支持的 C 工具链和 CGO。首次编译缺少依赖时需要下载 Go 模块；测试本身不调用真实百度。[GitHub Actions CI](../.github/workflows/ci.yml) 在 Ubuntu 24.04 上执行这些检查，Go 版本来自 `go.mod`。工作流使用只读仓库权限，不注入百度凭据；同一分支有新提交时取消旧运行。
 
 ## 场景、预期与代码证据
 

@@ -17,6 +17,11 @@ null
 *.iml
 /.claude
 /.serena
+# Local indexes, diagnostics and helper tools are not published.
+/.codegraph/
+/.lithe/
+/examples/baidu_llm/
+/scripts/
 .gocache/
 /reports/
 __pycache__/

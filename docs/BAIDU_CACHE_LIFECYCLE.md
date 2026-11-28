@@ -76,5 +76,4 @@ Text/NMT 的探测使用同一个未包装 Redis 的适配器，防止旧译文�
 ```powershell
 go test ./...
 go test -race ./internal/cache ./internal/provider/baidu ./internal/server ./internal/app
-python scripts/validate.py .
 ```

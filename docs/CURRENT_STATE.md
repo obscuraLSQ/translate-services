@@ -16,7 +16,8 @@ Last verified: 2026-11-28
 - Metadata-only logs and global neutral `internal/metrics` cover HTTP/upstream/cache/fallback/probes; uptime/counters reset on restart.
 - Compose bundles private Redis and loopback translation/Prometheus/Grafana (60024/9090/3000). Redis AOF/everysec persists with 128-MB allkeys-lru. See `DOCKER_LOCAL.md`.
 - README covers setup; `ARCHITECTURE.md` explains rationale; `RELIABILITY.md` links tests. Licensing remains planned.
-- GitHub Actions runs build/vet/race/Python/memory checks on push/PR/manual events using go.mod and Python 3.13; no credentials/Redis. Hosted execution awaits push.
+- GitHub Actions runs build/vet/race checks on push/PR/manual events using go.mod; no credentials/Redis or local helpers. Hosted execution awaits push.
+- Local indexes, diagnostic examples and scripts are ignored and untracked; reports remain private local artifacts.
 - Evaluation guide covers methodology/replay and historical baselines; ADR-007 records sentence-merge rationale/history.
 - Core diagrams: `CORE_ARCHITECTURE.md` uses repository-root image paths; OpenIDEA preview confirmation is pending. Cache boundaries: `BAIDU_CACHE_LIFECYCLE.md`; evaluation: `BAIDU_TEXT_EVALUATION.md`.
 
@@ -40,6 +41,6 @@ Last verified: 2026-11-28
 - Startup/composition: `main.go`, `internal/app`, `config.example.yaml`, `compose.yaml`.
 - HTTP: `internal/server/server.go`.
 - Contracts/dispatch: `internal/translation`, `internal/service`; provider: `internal/provider/baidu`.
-- Checks: `go test ./...`, `go vet ./...`, `python scripts/validate.py .`.
+- Checks: `go build ./...`, `go vet ./...`, `go test -race -count=1 ./...`.
 
 Boundary: default body limit 131072 bytes; Bearer auth exempts /healthz and only GET /idea/v1/translate.

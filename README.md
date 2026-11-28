@@ -200,11 +200,11 @@ Grafana 入口为 `http://127.0.0.1:3000`，自动加载中文仪表盘；`/metr
 go build ./...
 go vet ./...
 go test -race -count=1 ./...
-python -m unittest discover -s scripts -p "test_evaluate_baidu_batch.py" -v
-python scripts/validate.py .
 ```
 
-`-race` 需要当前平台支持的 C 工具链与 CGO。[GitHub Actions CI](.github/workflows/ci.yml) 在 push、Pull Request 和手动触发时执行构建、`go vet`、全量竞态测试、Python 工具测试与项目文档校验。Go 版本读取 `go.mod`，Python 使用 3.13；测试不需要百度密钥或 Redis。开发文档改动后仍需检查链接、示例与实现一致性。
+`-race` 需要当前平台支持的 C 工具链与 CGO。[GitHub Actions CI](.github/workflows/ci.yml) 在 push、Pull Request 和手动触发时执行构建、`go vet` 和全量竞态测试，Go 版本读取 `go.mod`；测试不需要百度密钥或 Redis。开发文档改动后仍需检查链接、示例与实现一致性。
+
+本地索引、诊断示例、辅助脚本和原始网页测评数据不随仓库发布，不作为构建或 CI 的依赖。测评方法与本地工具使用条件见 [测评指南](docs/BAIDU_TEXT_EVALUATION.md)。
 
 | 验证问题 | 回归证据 |
 |---|---|

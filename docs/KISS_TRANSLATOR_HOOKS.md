@@ -57,5 +57,3 @@ async ({ res, texts }) => {
 后端响应是按输入顺序排列的 `[{"text":"译文","src":"en"}]`。原始空白或清洗后为空的段落会原样回填。Hook 不负责重试拆批；百度降级在服务端以整批处理并校验各层结果。
 
 访问令牌启用时，请求 Hook 将与服务端 `ACCESS_TOKEN` 相同的插件 API Key 作为 `Authorization: Bearer <token>` 发送。访问控制、请求体上限和百度批次限制仍由后端执行。
-
-本地校验：`node scripts/test_kiss_hooks.cjs`，不访问真实翻译服务。
