@@ -1,40 +1,35 @@
 port: "60024"
 debug: false
 
-# 服务器配置 (超时相关)
 server:
-  request_timeout: 8      # 翻译请求超时 (秒)，默认 8
-  middleware_timeout: 12  # 中间件超时 (秒)，默认 12
-  shutdown_timeout: 15    # 优雅停机超时 (秒)，默认 15
+  max_body_bytes: 131072
+  request_timeout: 8
+  middleware_timeout: 12
+  shutdown_timeout: 15
+  # HTTP 鉴权只读取 ACCESS_TOKEN 环境变量；本机 Compose 默认无需配置。
 
-# 翻译服务配置
 translation:
-  service_type: "deeplx"
-  api_key: "sk-your-key"
-  base_url: "https://deeplx.jayogo.com/translate" # 可选：自定义 DeepLX / 代理地址
-  model: ""    # 可选：指定默认翻译模型 (如: gpt-3.5-turbo, gpt-4o-mini, gemini-1.5-pro-latest 等)
-  timeout: 10  # 可选：翻译器请求超时 (秒)，默认 10
-
-  # 百度翻译专用配置（service_type 为 baidu 时使用）
+  service_type: "baidu"       # baidu 或 baidu_llm
+  baidu_fallback_enabled: false # baidu 文本额度耗尽后依次降级 nmt、llm
+  model: ""                   # 独立 baidu_llm 模式可覆盖 model_type；降级链固定 nmt/llm
   baidu:
     app_id: ""
-    secret_key: ""
-    access_token: ""
-    base_url: "https://aip.baidubce.com"
+    app_key: ""
+    need_intervene: false
+  baidu_llm:
+    app_id: ""
+    api_key: ""
+    base_url: "https://fanyi-api.baidu.com/ait/api/aiTextTranslate"
+    model_type: "nmt"         # 独立模式的默认模型：nmt 或 llm
+    reference: ""             # 可选：参考信息，原样传给百度
 
-# Redis 缓存配置 (可选，减少 API 调用，提升性能)
 cache:
-  enabled: false              # 是否启用缓存，默认 false
-  addr: "localhost:6379"      # Redis 地址
-  password: ""                # Redis 密码（可选）
-  db: 0                       # 数据库编号
-
-  # 缓存策略
-  ttl: ""                     # 缓存过期时间：空或 "0" = 永不过期，如 "24h" = 24小时后过期
-  share_across_services: true # 不同翻译服务共享缓存（true=共享，false=按服务隔离）
-
-  # 连接池配置
-  pool_size: 10               # 连接池大小，默认 10
-  dial_timeout: 5             # 连接超时 (秒)，默认 5
-  read_timeout: 3             # 读取超时 (秒)，默认 3
-  write_timeout: 3            # 写入超时 (秒)，默认 3
+  enabled: false              # 本机 Compose 通过环境变量启用 Redis
+  addr: "localhost:6379"
+  password: ""
+  db: 0
+  ttl: "72h"                  # 空、0 或无效值使用默认 72h
+  pool_size: 10
+  dial_timeout: 5
+  read_timeout: 3
+  write_timeout: 3
