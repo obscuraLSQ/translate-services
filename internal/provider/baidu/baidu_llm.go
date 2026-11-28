@@ -36,18 +36,6 @@ func NewBaiduLLMTranslator(config LLMConfig) (*BaiduLLMTranslator, error) {
 	return &BaiduLLMTranslator{config: config, client: httpclient.New(defaultBaiduClientTimeout), baiduRuntime: newBaiduRuntime()}, nil
 }
 
-func (b *BaiduLLMTranslator) Translate(ctx context.Context, q, sl, tl string, dt []string) (*translation.Response, error) {
-	return b.TranslateWithModel(ctx, q, sl, tl, dt, b.config.ModelType)
-}
-
-func (b *BaiduLLMTranslator) TranslateWithModel(ctx context.Context, q, sl, tl string, dt []string, model string) (*translation.Response, error) {
-	result, err := b.TranslateText(ctx, q, sl, tl, model)
-	if err != nil {
-		return nil, err
-	}
-	return buildBaiduResponse(result, dt), nil
-}
-
 func (b *BaiduLLMTranslator) TranslateText(ctx context.Context, q, sl, tl, model string) (*translation.BatchResult, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -133,16 +121,6 @@ func (b *BaiduLLMTranslator) translateDirect(ctx context.Context, q, sl, tl, mod
 }
 func (b *BaiduLLMTranslator) GetName() string { return "BaiduLLM" }
 
-func (*BaiduLLMTranslator) NormalizeSingleResponse(response *translation.Response, original string) (*translation.Response, error) {
-	return translation.NormalizeSingleResponse(response, original)
-}
 func (b *BaiduLLMTranslator) IsAvailable() bool {
 	return strings.TrimSpace(b.config.AppID) != "" && strings.TrimSpace(b.config.APIKey) != "" && strings.TrimSpace(b.config.BaseURL) != ""
-}
-
-func (b *BaiduLLMTranslator) CacheKeyVariants(q, sl, tl, model string) []translation.CacheKeyVariant {
-	if strings.TrimSpace(model) == "" {
-		model = strings.TrimSpace(b.config.ModelType)
-	}
-	return []translation.CacheKeyVariant{{Text: cleanBaiduText(q), SourceLang: baiduSourceLanguage(sl), TargetLang: tl, Model: model}}
 }

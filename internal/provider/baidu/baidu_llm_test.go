@@ -34,8 +34,8 @@ func TestBaiduLLMTranslatorRequest(t *testing.T) {
 	if delay := service.nextRequest.Sub(before); delay < 100*time.Millisecond || delay >= time.Second {
 		t.Fatalf("LLM translation delay = %s, want about 100ms", delay)
 	}
-	resp, err := service.Translate(context.Background(), "hello", "en", "zh", []string{"t"})
-	if err != nil || len(resp.Sentences) != 1 || resp.Sentences[0].Trans != "你好" {
+	resp, err := service.TranslateBatch(context.Background(), []string{"hello"}, "en", "zh", "")
+	if err != nil || len(resp.Segments) != 1 || resp.Segments[0].Text != "你好" {
 		t.Fatalf("response = %#v, err=%v", resp, err)
 	}
 }
@@ -55,20 +55,7 @@ func TestBaiduLLMTranslatorMapsGoogleChineseCode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.Translate(context.Background(), "hello", "en", "zh-CN", []string{"t"}); err != nil {
+	if _, err := service.TranslateBatch(context.Background(), []string{"hello"}, "en", "zh-CN", ""); err != nil {
 		t.Fatalf("translate: %v", err)
-	}
-}
-
-func TestBaiduLLMCacheKeyUsesConfiguredModel(t *testing.T) {
-	service, err := NewBaiduLLMTranslator(LLMConfig{
-		AppID: "app", APIKey: "key", BaseURL: "https://example.test", ModelType: "llm",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	variants := service.CacheKeyVariants("<b>hello</b>", "en", "zh", "")
-	if len(variants) != 1 || variants[0].Text != "hello" || variants[0].Model != "llm" {
-		t.Fatalf("cache variants = %#v", variants)
 	}
 }

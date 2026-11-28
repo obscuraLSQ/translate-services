@@ -47,10 +47,7 @@ type ServerConfig struct {
 type TranslationConfig struct {
 	BaiduFallbackEnabled bool           `yaml:"baidu_fallback_enabled"`
 	ServiceType          string         `yaml:"service_type"`
-	APIKey               string         `yaml:"api_key"`
-	BaseURL              string         `yaml:"base_url"`
-	Model                string         `yaml:"model"`   // 默认使用的模型 (如: gpt-3.5-turbo, gemini-1.5-pro-latest 等)
-	Timeout              int            `yaml:"timeout"` // 翻译请求超时 (秒)，默认 10
+	Model                string         `yaml:"model"` // 默认翻译模型
 	Baidu                BaiduConfig    `yaml:"baidu"`
 	BaiduLLM             BaiduLLMConfig `yaml:"baidu_llm"`
 }
@@ -217,8 +214,8 @@ func validateTranslation(t *TranslationConfig) error {
 		if strings.TrimSpace(t.BaiduLLM.AppID) == "" || strings.TrimSpace(t.BaiduLLM.APIKey) == "" || strings.TrimSpace(t.BaiduLLM.BaseURL) == "" {
 			return fmt.Errorf("translation.baidu_llm.app_id、api_key 或 base_url 未设置")
 		}
-	} else if strings.TrimSpace(t.APIKey) == "" {
-		return fmt.Errorf("translation.api_key 未设置")
+	} else {
+		return fmt.Errorf("不支持的 translation.service_type: %s（仅支持 baidu、baidu_llm）", t.ServiceType)
 	}
 
 	return nil
@@ -293,31 +290,11 @@ func applyEnvOverrides(cfg *Config) {
 		cfg.Debug = parseBool(v)
 	}
 
-	if v := strings.TrimSpace(firstNonEmpty(
-		os.Getenv("TRANSLATION_SERVICE"),
-		os.Getenv("DEEPLX_SERVICE"),
-	)); v != "" {
+	if v := strings.TrimSpace(os.Getenv("TRANSLATION_SERVICE")); v != "" {
 		cfg.Translation.ServiceType = v
 	}
 
-	if v := strings.TrimSpace(firstNonEmpty(
-		os.Getenv("TRANSLATION_API_KEY"),
-		os.Getenv("DEEPLX_API_KEY"),
-	)); v != "" {
-		cfg.Translation.APIKey = v
-	}
-
-	if v := strings.TrimSpace(firstNonEmpty(
-		os.Getenv("TRANSLATION_BASE_URL"),
-		os.Getenv("DEEPLX_BASE_URL"),
-	)); v != "" {
-		cfg.Translation.BaseURL = v
-	}
-
-	if v := strings.TrimSpace(firstNonEmpty(
-		os.Getenv("TRANSLATION_MODEL"),
-		os.Getenv("DEEPLX_MODEL"),
-	)); v != "" {
+	if v := strings.TrimSpace(os.Getenv("TRANSLATION_MODEL")); v != "" {
 		cfg.Translation.Model = v
 	}
 
@@ -383,14 +360,4 @@ func parseBool(v string) bool {
 	default:
 		return false
 	}
-}
-
-// firstNonEmpty 返回首个非空字符串，参数: 可变字符串列表，返回: 第一个非空值
-func firstNonEmpty(values ...string) string {
-	for _, v := range values {
-		if strings.TrimSpace(v) != "" {
-			return v
-		}
-	}
-	return ""
 }

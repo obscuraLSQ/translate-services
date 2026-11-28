@@ -10,7 +10,6 @@ import (
 )
 
 type neutralBatchProvider struct {
-	concurrencyProvider
 	calls int
 }
 
@@ -22,13 +21,11 @@ func (p *neutralBatchProvider) TranslateBatch(_ context.Context, _ []string, _, 
 	}, nil
 }
 
+func (*neutralBatchProvider) GetName() string   { return "neutral-batch-test" }
+func (*neutralBatchProvider) IsAvailable() bool { return true }
+
 func TestBatchCacheUsesNeutralSchemaAndIgnoresLegacyNamespace(t *testing.T) {
-	p := &neutralBatchProvider{concurrencyProvider: concurrencyProvider{
-		fn: func(context.Context) (*translation.Response, error) {
-			t.Fatal("batch must not invoke Google translation methods")
-			return nil, nil
-		},
-	}}
+	p := &neutralBatchProvider{}
 	store := &concurrencyCache{values: make(map[string][]byte)}
 	service := NewCachedTranslationService(p, store, CachedServiceConfig{Enabled: true})
 	texts := []string{"one", "two"}
@@ -52,5 +49,25 @@ func TestBatchCacheUsesNeutralSchemaAndIgnoresLegacyNamespace(t *testing.T) {
 	hit, err := service.TranslateBatch(context.Background(), texts, "en", "zh", "")
 	if err != nil || hit.SourceLang != "en" || hit.Segments[0].Text != "一" || p.calls != 1 {
 		t.Fatalf("hit=%+v err=%v calls=%d", hit, err, p.calls)
+	}
+}
+
+func TestBatchCacheValidatesInputAndNormalizesNilContext(t *testing.T) {
+	provider := concurrencyProvider{fn: func(ctx context.Context) (*translation.BatchResult, error) {
+		if ctx == nil {
+			t.Fatal("provider context must be nonnil")
+		}
+		return &translation.BatchResult{Segments: []translation.Segment{{Text: "一"}}}, nil
+	}}
+	store := &concurrencyCache{values: make(map[string][]byte)}
+	cached := NewCachedTranslationService(provider, store, CachedServiceConfig{Enabled: true})
+	if result, err := cached.TranslateBatch(nil, []string{"one"}, "en", "zh", ""); err != nil || result == nil {
+		t.Fatalf("result=%v err=%v", result, err)
+	}
+	awaitCacheIdle(t, cached)
+	for _, texts := range [][]string{nil, {" "}, {"one", ""}} {
+		if result, err := cached.TranslateBatch(nil, texts, "en", "zh", ""); err == nil || result != nil {
+			t.Fatalf("invalid input result=%v err=%v", result, err)
+		}
 	}
 }

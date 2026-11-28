@@ -6,6 +6,16 @@ This file records concise, meaningful changes. It is not a session transcript.
 
 ### Changed
 
+- Restructure Baidu evaluation documentation as methodology and reproduction guidance, retaining contextual historical metrics. Move single-node splitting evidence and compatibility history into ADR-007; clarify model overrides and distinguish normalized endpoint counts from upstream counts. No runtime behavior changes.
+
+- Use repository-root image references in the core architecture document to avoid document-directory ambiguity in Markdown previews; OpenIDEA visual confirmation remains pending.
+
+- Reframe architecture documentation around design rationale, request flow and trade-offs instead of implementation status and review findings. No runtime behavior changes.
+
+- Rewrite README around local setup, protocol-neutral architecture, batch boundaries, quota/transient failover, cache-flight synchronization and operational trade-offs. Add a reliability index linking claims to offline regression tests; distinguish implemented behavior from CI/licensing/provider plans. No runtime behavior changes.
+
+- Remove DeepLX and its configuration/factory/environment aliases. Require neutral batch translation across providers, cache and fallback; remove generic sequential/Google single-response conversion and flattened single-cache paths. Keep Baidu aggregation/one-node normalization in its provider package, preserve KISS/IDEA HTTP protocols and quota probes, and update local regression coverage and architecture/cache documentation.
+
 - Bundle Redis in local Compose, enable translation caching through existing environment overrides, and wait for Redis health before translator startup. Persist AOF/everysec data in a named volume, use 128-MB allkeys-lru eviction, and publish no Redis port. Preserve native YAML defaults, provider behavior and monthly uncached probes. Verify cache-enabled metrics and persisted values/TTL across Redis container replacement using expiring test keys, without provider calls.
 
 - Rename Grafana's datasource provisioning file to `grafana-datasources.yml`, distinguishing it from Prometheus's scrape config and avoiding filename-based schema confusion. Preserve datasource UID and mounts; document which service reads each YAML.
@@ -33,6 +43,10 @@ This file records concise, meaningful changes. It is not a session transcript.
 - Remove simulated HTML document translation (`POST /translate_a/t`), its element script (`GET /translate_a/element.js`), and unused mock response builders/tests from `internal/server/googlecompat`. Retain Google single-text and KISS batch routes for webpage text nodes. Local route regressions verify retained translations and 404 responses without provider calls for removed endpoints.
 
 ### Added
+
+- Add GitHub Actions CI for push, pull requests and manual runs: build, vet, full race tests, Python evaluation-tool tests and project-memory validation. Use Go from go.mod, Python 3.13, pinned official Actions, read-only contents permission and stale-run cancellation; no provider credentials or Redis service are required.
+
+- Add a three-page editable Draw.io architecture diagram with PNG views and source-linked explanations of protocol decoupling, nested Baidu fallback/cache/provider wiring, and independent Text/NMT monthly circuit state machines. Runtime behavior is unchanged.
 
 - Add loopback-only Grafana with an automatically provisioned Prometheus datasource and Chinese monitoring homepage: 24 queries cover online/uptime, HTTP, actual upstream services, characters, Redis/shared results, fallback, quota/probes and invalid results. Use anonymous read-only access, distinguish inactive/disabled states, and verify every panel through Grafana's query API without translation calls. Persist Grafana data separately; keep existing services running.
 

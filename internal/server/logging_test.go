@@ -129,12 +129,8 @@ type privacyFailingProvider struct {
 	err error
 }
 
-func (p *privacyFailingProvider) TranslateWithModel(_ context.Context, _, _, _ string, _ []string, _ string) (*translation.Response, error) {
+func (p *privacyFailingProvider) TranslateBatch(_ context.Context, texts []string, _ string, _ string, _ string) (*translation.BatchResult, error) {
 	return nil, p.err
-}
-
-func (p *privacyFailingProvider) Translate(ctx context.Context, q, sl, tl string, dt []string) (*translation.Response, error) {
-	return p.TranslateWithModel(ctx, q, sl, tl, dt, "")
 }
 
 func TestBaiduLogsCorrelateFallbackAndCacheWithoutPayload(t *testing.T) {

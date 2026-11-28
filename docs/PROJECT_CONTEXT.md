@@ -14,13 +14,13 @@ Translate Services is a Go HTTP gateway for webpage text-node translation. Brows
 
 - Translate webpage text nodes through ordered batch requests, including one-element batches.
 - Support KISS's custom aggregate POST protocol and IDEA Translation's Google v1 text protocol.
-- Keep provider-specific behavior behind the `TranslationService` interface.
+- Require neutral batch translation; keep aggregation, normalization and upstream formats in provider packages.
 - Support structured logs, request timeouts, graceful shutdown, metrics, and optional Redis-backed translation caching.
 
 ## Non-Goals
 
 - Uploading or translating complete HTML documents/files, serving Google element scripts, or managing browser DOM nodes.
-- Implementing every translation provider; the factory currently supports DeepLX and Baidu only.
+- Implementing every translation provider; the factory currently supports Baidu text and Baidu model translation only.
 - Persisting application data locally; Redis is an optional external cache.
 - Providing rate limiting or TLS termination in this service.
 

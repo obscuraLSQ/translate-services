@@ -13,10 +13,7 @@ type quotaTextProvider struct {
 	calls int
 }
 
-func (p *quotaTextProvider) Translate(ctx context.Context, q, sl, tl string, dt []string) (*translation.Response, error) {
-	return p.TranslateWithModel(ctx, q, sl, tl, dt, "")
-}
-func (p *quotaTextProvider) TranslateWithModel(context.Context, string, string, string, []string, string) (*translation.Response, error) {
+func (p *quotaTextProvider) TranslateBatch(_ context.Context, texts []string, _ string, _ string, _ string) (*translation.BatchResult, error) {
 	p.calls++
 	return nil, &translator.BaiduAPIError{Code: translator.BaiduCodeQuotaExhausted, Message: "text quota"}
 }

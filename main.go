@@ -47,8 +47,6 @@ func main() {
 		Str("port", cfg.Port).
 		Bool("debug", cfg.Debug).
 		Str("service_type", cfg.Translation.ServiceType).
-		Bool("has_api_key", cfg.Translation.APIKey != "").
-		Bool("custom_base_url", cfg.Translation.BaseURL != "").
 		Msg("配置加载成功")
 
 	services, err := app.New(cfg, logger)

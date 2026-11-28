@@ -13,77 +13,8 @@ import (
 	"github.com/obscuraLSQ/translate-services/internal/cache"
 	"github.com/obscuraLSQ/translate-services/internal/config"
 	"github.com/obscuraLSQ/translate-services/internal/provider/baidu"
-	"github.com/obscuraLSQ/translate-services/internal/provider/deeplx"
 	"github.com/obscuraLSQ/translate-services/internal/translation"
 )
-
-func TestDeepLXBatchPreservesTextAndIgnoresBaiduLimits(t *testing.T) {
-	for _, cached := range []bool{false, true} {
-		t.Run(map[bool]string{false: "direct", true: "cached"}[cached], func(t *testing.T) {
-			var mu sync.Mutex
-			var submitted []string
-			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				var payload deeplx.TranslationRequest
-				if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
-					t.Error(err)
-					w.WriteHeader(400)
-					return
-				}
-				mu.Lock()
-				submitted = append(submitted, payload.Text)
-				mu.Unlock()
-				_ = json.NewEncoder(w).Encode(deeplx.TranslationResponse{
-					Code: 200, Data: "译:" + payload.Text, SourceLang: "EN",
-				})
-			}))
-			defer upstream.Close()
-			provider, err := deeplx.NewGoogleTranslatorWithConfig(&deeplx.Config{APIKey: "sk-local-test", BaseURL: upstream.URL})
-			if err != nil {
-				t.Fatal(err)
-			}
-			var service translation.TranslationService = provider
-			store := &fallbackMemoryCache{values: make(map[string][]byte), writes: make(chan struct{}, 8)}
-			if cached {
-				service = cache.NewCachedTranslationService(service, store, cache.CachedServiceConfig{Enabled: true})
-			}
-			s := newBatchTestServer(t, &config.Config{}, service)
-			texts := []string{"<b>one</b>\n  next &amp;", " ", "<br>", strings.Repeat("x", 2001), strings.Repeat("😀", 1501)}
-			check := func() {
-				t.Helper()
-				w := requestBatch(t, s, batchRequest{Texts: texts, From: "en", To: "zh"}, "")
-				var results []batchTranslation
-				if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &results) != nil || len(results) != len(texts) {
-					t.Fatalf("status=%d body=%s", w.Code, w.Body)
-				}
-				for i, text := range texts {
-					want := "译:" + text
-					if i == 1 {
-						want = text
-					}
-					if results[i].Text != want {
-						t.Fatalf("node %d changed", i)
-					}
-				}
-			}
-			check()
-			if cached {
-				select {
-				case <-store.writes:
-				case <-time.After(2 * time.Second):
-					t.Fatal("missing batch cache write")
-				}
-				check()
-			}
-			mu.Lock()
-			got := append([]string(nil), submitted...)
-			mu.Unlock()
-			want := []string{texts[0], texts[2], texts[3], texts[4]}
-			if !reflect.DeepEqual(got, want) {
-				t.Fatal("DeepLX did not receive the original nonblank nodes exactly once")
-			}
-		})
-	}
-}
 
 func TestBaiduBatchPolicySurvivesCacheAndFallback(t *testing.T) {
 	var mu sync.Mutex

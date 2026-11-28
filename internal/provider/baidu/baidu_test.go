@@ -41,11 +41,11 @@ func TestBaiduTranslator(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	response, err := service.Translate(context.Background(), "hello", "en", "zh-CN", []string{"t"})
+	response, err := service.TranslateBatch(context.Background(), []string{"hello"}, "en", "zh-CN", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if response.Src != "en" || len(response.Sentences) != 1 || response.Sentences[0].Trans != "你好" {
+	if response.SourceLang != "en" || len(response.Segments) != 1 || response.Segments[0].Text != "你好" {
 		t.Fatalf("unexpected response: %#v", response)
 	}
 }
@@ -76,19 +76,8 @@ func TestBaiduTranslatorCleansQueryBeforeUpstreamRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.Translate(context.Background(), `<p>Hello&nbsp;<strong>world</strong>&#33;</p>`, "en", "zh", []string{"t"}); err != nil {
+	if _, err := service.TranslateBatch(context.Background(), []string{`<p>Hello&nbsp;<strong>world</strong>&#33;</p>`}, "en", "zh", ""); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestBaiduCacheKeyVariantsNormalizeCleanedAliases(t *testing.T) {
-	service, err := NewBaiduTranslator(Config{AppID: "app", AppKey: "key"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	variants := service.CacheKeyVariants(`<p> hello </p>`, "en", "zh-CN", "")
-	if len(variants) != 2 || variants[0].Text != "hello" || variants[0].SourceLang != "en" || variants[1].SourceLang != "auto" {
-		t.Fatalf("unexpected cache key variants: %#v", variants)
 	}
 }
 
@@ -113,13 +102,13 @@ func TestBaiduTranslatorWaiterRechecksDetectedSourceLanguage(t *testing.T) {
 	}
 	firstDone := make(chan error, 1)
 	go func() {
-		_, err := service.Translate(context.Background(), "hello", "auto", "zh", []string{"t"})
+		_, err := service.TranslateBatch(context.Background(), []string{"hello"}, "auto", "zh", "")
 		firstDone <- err
 	}()
 	<-started
 	waiterDone := make(chan error, 1)
 	go func() {
-		_, err := service.Translate(context.Background(), "hello", "en", "zh", []string{"t"})
+		_, err := service.TranslateBatch(context.Background(), []string{"hello"}, "en", "zh", "")
 		waiterDone <- err
 	}()
 	time.Sleep(10 * time.Millisecond)
@@ -145,7 +134,7 @@ func TestBaiduTranslatorRejectsOversizedText(t *testing.T) {
 		strings.Repeat("中", MaxQueryChars+1),
 		strings.Repeat("😀", MaxQueryBytes/4+1),
 	} {
-		if _, err := service.Translate(context.Background(), query, "en", "zh", nil); err == nil {
+		if _, err := service.TranslateBatch(context.Background(), []string{query}, "en", "zh", ""); err == nil {
 			t.Fatal("expected oversized text error")
 		}
 	}
@@ -168,7 +157,7 @@ func TestBaiduTranslatorRateLimit(t *testing.T) {
 	finished := make(chan error, 3)
 	for i := 0; i < 3; i++ {
 		go func(query string) {
-			_, err := service.Translate(context.Background(), query, "en", "zh", nil)
+			_, err := service.TranslateBatch(context.Background(), []string{query}, "en", "zh", "")
 			finished <- err
 		}(fmt.Sprintf("hello-%d", i))
 	}
@@ -204,7 +193,7 @@ func TestBaiduTranslatorCanceledWaitDoesNotSend(t *testing.T) {
 			})
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 			defer cancel()
-			_, err = service.Translate(ctx, "hello", "en", "zh", nil)
+			_, err = service.TranslateBatch(ctx, []string{"hello"}, "en", "zh", "")
 			if !errors.Is(err, context.DeadlineExceeded) {
 				t.Fatalf("unexpected error: %v", err)
 			}
@@ -231,7 +220,7 @@ func TestBaiduTranslatorAccepts2000UnicodeCharacters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.Translate(context.Background(), query, "zh", "en", nil); err != nil {
+	if _, err := service.TranslateBatch(context.Background(), []string{query}, "zh", "en", ""); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -251,12 +240,12 @@ func TestBaiduTranslatorPreservesBatchResultOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	response, err := service.Translate(context.Background(), "first\nsecond", "en", "zh", []string{"t"})
+	response, err := service.TranslateBatch(context.Background(), []string{"first", "second"}, "en", "zh", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(response.Sentences) != 2 || response.Sentences[0].Trans != "第一" || response.Sentences[1].Trans != "第二" {
-		t.Fatalf("unexpected batch response: %#v", response.Sentences)
+	if len(response.Segments) != 2 || response.Segments[0].Text != "第一" || response.Segments[1].Text != "第二" {
+		t.Fatalf("unexpected batch response: %#v", response.Segments)
 	}
 }
 
@@ -271,7 +260,7 @@ func TestBaiduTranslatorParsesStringErrorCode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = service.Translate(context.Background(), "hello", "en", "zh", []string{"t"})
+	_, err = service.TranslateBatch(context.Background(), []string{"hello"}, "en", "zh", "")
 	if err == nil || !strings.Contains(err.Error(), "百度翻译失败 (54003): 访问频率受限") {
 		t.Fatalf("unexpected error: %v", err)
 	}

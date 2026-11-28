@@ -7,7 +7,7 @@ import (
 )
 
 type preparingProvider struct {
-	*singleOnlyProvider
+	*batchProvider
 	prepare func([]string) ([]string, error)
 }
 
@@ -15,7 +15,7 @@ func (p preparingProvider) PrepareBatch(texts []string) ([]string, error) { retu
 
 func TestBatchPreparationDefaultAndOriginalIsolation(t *testing.T) {
 	texts := []string{"<b>one</b>\n  two &amp;", " "}
-	got, err := PrepareBatch(&singleOnlyProvider{}, texts)
+	got, err := PrepareBatch(&batchProvider{}, texts)
 	if err != nil || !reflect.DeepEqual(got, texts) {
 		t.Fatalf("got=%v err=%v", got, err)
 	}

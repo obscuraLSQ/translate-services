@@ -7,12 +7,8 @@ type ServiceType = app.ServiceType
 type TranslationServiceFactory = app.TranslationServiceFactory
 
 const (
-	ServiceTypeDeepLX   = app.ServiceTypeDeepLX
 	ServiceTypeBaidu    = app.ServiceTypeBaidu
 	ServiceTypeBaiduLLM = app.ServiceTypeBaiduLLM
-	ServiceTypeYoudao   = app.ServiceTypeYoudao
-	ServiceTypeGoogle   = app.ServiceTypeGoogle
-	ServiceTypeCustom   = app.ServiceTypeCustom
 )
 
 func NewFactory() *TranslationServiceFactory { return app.NewFactory() }

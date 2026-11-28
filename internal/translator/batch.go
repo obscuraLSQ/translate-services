@@ -12,14 +12,6 @@ import (
 // New callers use internal/translation contracts and internal/service orchestration.
 var ErrBatchResult = translation.ErrBatchResult
 
-func NormalizeSingleResponse(response *translation.Response, original string) (*translation.Response, error) {
-	return translation.NormalizeSingleResponse(response, original)
-}
-
-func ValidateBatchResponse(response *translation.Response, count int) error {
-	return translation.ValidateBatchResponse(response, count)
-}
-
 func TranslateBatch(ctx context.Context, service TranslationService, texts []string, sl, tl, model string) (*translation.BatchResult, error) {
 	return translationservice.TranslateBatch(ctx, service, texts, sl, tl, model)
 }

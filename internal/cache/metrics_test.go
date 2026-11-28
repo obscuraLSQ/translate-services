@@ -34,9 +34,9 @@ func TestMetricsSeparateRedisHitsFromSharedResults(t *testing.T) {
 	const shared = `translation_shared_results_total{layer="redis",service="concurrency-test"}`
 	beforeHit, beforeMiss, beforeShared := cacheMetric(t, hit), cacheMetric(t, miss), cacheMetric(t, shared)
 	var calls atomic.Int32
-	provider := concurrencyProvider{fn: func(context.Context) (*translation.Response, error) {
+	provider := concurrencyProvider{fn: func(context.Context) (*translation.BatchResult, error) {
 		calls.Add(1)
-		return &translation.Response{Src: "en", Sentences: []translation.Sentence{{Trans: "你好"}}}, nil
+		return &translation.BatchResult{SourceLang: "en", Segments: []translation.Segment{{Text: "你好"}}}, nil
 	}}
 	store := &concurrencyCache{values: make(map[string][]byte), writeStarted: make(chan struct{}), allowWrite: make(chan struct{})}
 	service := NewCachedTranslationService(provider, store, CachedServiceConfig{Enabled: true})

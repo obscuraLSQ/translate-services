@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/labstack/echo/v4"
-	"github.com/obscuraLSQ/translate-services/internal/app"
 	"github.com/obscuraLSQ/translate-services/internal/config"
 	"github.com/obscuraLSQ/translate-services/internal/provider/baidu"
 )
@@ -80,40 +79,6 @@ func TestHTTPMetricsCoverRejectedRequestsAndExcludeScrapes(t *testing.T) {
 	for _, secret := range []string{"private-text", "secret-value", "SECRET_METHOD", "metrics-test-token", `route="/metrics"`, "deeplx_requests_total"} {
 		if strings.Contains(after, secret) {
 			t.Errorf("metrics included %q", secret)
-		}
-	}
-}
-
-func TestMetricsCountEachDeepLXRetryAttempt(t *testing.T) {
-	var calls atomic.Int32
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if calls.Add(1) == 1 {
-			w.WriteHeader(http.StatusBadGateway)
-			return
-		}
-		_, _ = w.Write([]byte(`{"data":"译文","source_lang":"EN"}`))
-	}))
-	defer upstream.Close()
-	cfg := &config.Config{Translation: config.TranslationConfig{ServiceType: "deeplx", APIKey: "sk-metrics-test", BaseURL: upstream.URL}}
-	services, err := app.New(cfg, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer services.Close()
-	s := newBatchTestServer(t, cfg, services.TranslationService)
-	before := scrapeMetrics(t, s, "")
-	w := requestBatch(t, s, batchRequest{Texts: []string{"one", "two"}, From: "en", To: "zh"}, "")
-	if w.Code != 200 || calls.Load() != 3 {
-		t.Fatalf("status=%d attempts=%d", w.Code, calls.Load())
-	}
-	after := scrapeMetrics(t, s, "")
-	for series, want := range map[string]float64{
-		`translation_upstream_requests_total{outcome="error",service="deeplx"}`:   1,
-		`translation_upstream_requests_total{outcome="success",service="deeplx"}`: 2,
-		`translation_upstream_characters_total{service="deeplx"}`:                 9,
-	} {
-		if delta := metricValue(t, after, series) - metricValue(t, before, series); delta != want {
-			t.Errorf("%s delta=%v want=%v", series, delta, want)
 		}
 	}
 }

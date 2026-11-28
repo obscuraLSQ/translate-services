@@ -53,14 +53,11 @@ func selectTranslationService(cfg *config.Config) (translation.TranslationServic
 	factory := NewFactory()
 	serviceType := cfg.Translation.ServiceType
 	if strings.TrimSpace(serviceType) == "" {
-		serviceType = string(ServiceTypeDeepLX)
+		serviceType = string(ServiceTypeBaidu)
 	}
 	service, err := factory.CreateService(
 		ServiceType(strings.ToLower(serviceType)),
 		&TranslationServiceConfig{
-			APIKey:  cfg.Translation.APIKey,
-			BaseURL: cfg.Translation.BaseURL,
-			Timeout: cfg.Translation.Timeout,
 			Baidu: baidu.Config{
 				AppID: cfg.Translation.Baidu.AppID, AppKey: cfg.Translation.Baidu.AppKey,
 				NeedIntervene: cfg.Translation.Baidu.NeedIntervene,

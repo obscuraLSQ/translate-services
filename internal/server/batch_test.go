@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,17 +21,9 @@ type batchTestProvider struct {
 	name             string
 	calls            int
 	q, sl, tl, model string
-	response         *translation.Response
+	response         *translation.BatchResult
 }
 
-func (p *batchTestProvider) Translate(ctx context.Context, q, sl, tl string, dt []string) (*translation.Response, error) {
-	return p.TranslateWithModel(ctx, q, sl, tl, dt, "")
-}
-func (p *batchTestProvider) TranslateWithModel(_ context.Context, q, sl, tl string, _ []string, model string) (*translation.Response, error) {
-	p.calls++
-	p.q, p.sl, p.tl, p.model = q, sl, tl, model
-	return p.response, nil
-}
 func (p *batchTestProvider) GetName() string { return p.name }
 func (*batchTestProvider) IsAvailable() bool { return true }
 
@@ -38,28 +31,16 @@ func (*batchTestProvider) IsAvailable() bool { return true }
 func (*batchTestProvider) PrepareBatch(texts []string) ([]string, error) {
 	return (&baidu.BaiduTranslator{}).PrepareBatch(texts)
 }
-func (p *batchTestProvider) TranslateBatch(ctx context.Context, texts []string, sl, tl, model string) (*translation.BatchResult, error) {
-	response, err := p.TranslateWithModel(ctx, strings.Join(texts, "\n"), sl, tl, []string{"t"}, model)
-	if err != nil || response == nil {
-		return nil, err
-	}
-	result := &translation.BatchResult{SourceLang: response.Src}
-	for _, sentence := range response.Sentences {
-		result.Segments = append(result.Segments, translation.Segment{Original: sentence.Orig, Text: sentence.Trans})
-	}
-	if len(texts) == 1 {
-		return translation.NormalizeTextResult(result, texts[0])
-	}
-	return result, nil
-}
-func (p *batchTestProvider) NormalizeSingleResponse(response *translation.Response, original string) (*translation.Response, error) {
-	return translator.NormalizeSingleResponse(response, original)
+func (p *batchTestProvider) TranslateBatch(_ context.Context, texts []string, sl, tl, model string) (*translation.BatchResult, error) {
+	p.calls++
+	p.q, p.sl, p.tl, p.model = strings.Join(texts, "\n"), sl, tl, model
+	return translation.CloneBatchResult(p.response), nil
 }
 
-func batchTestResponse(texts ...string) *translation.Response {
-	r := &translation.Response{Src: "en"}
+func batchTestResponse(texts ...string) *translation.BatchResult {
+	r := &translation.BatchResult{SourceLang: "en"}
 	for _, text := range texts {
-		r.Sentences = append(r.Sentences, translation.Sentence{Trans: text})
+		r.Segments = append(r.Segments, translation.Segment{Text: text})
 	}
 	return r
 }
@@ -219,7 +200,16 @@ func TestBatchFinalMismatchReturnsError(t *testing.T) {
 
 func TestBatchSingleTranslatableNodeJoinsAndCaches(t *testing.T) {
 	store := &fallbackMemoryCache{values: make(map[string][]byte), writes: make(chan struct{}, 4)}
-	p := &batchTestProvider{name: "BaiduLLM", response: batchTestResponse("第一句。", "第二句。")}
+	var calls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		_, _ = w.Write([]byte(`{"from":"en","to":"zh","trans_result":[{"src":"First.","dst":"第一句。"},{"src":"Second.","dst":"第二句。"}]}`))
+	}))
+	defer upstream.Close()
+	p, err := baidu.NewBaiduLLMTranslator(baidu.LLMConfig{AppID: "app", APIKey: "key", BaseURL: upstream.URL, ModelType: "llm"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	cached := cache.NewCachedTranslationService(p, store, cache.CachedServiceConfig{Enabled: true})
 	s := newBatchTestServer(t, &config.Config{}, cached)
 	request := batchRequest{Texts: []string{"<br>", "First. Second.", " "}, From: "en", To: "zh"}
@@ -238,7 +228,7 @@ func TestBatchSingleTranslatableNodeJoinsAndCaches(t *testing.T) {
 		t.Fatal("missing joined batch cache write")
 	}
 	check()
-	if p.calls != 1 || len(p.response.Sentences) != 2 {
+	if calls.Load() != 1 {
 		t.Fatal("cache must preserve the joined node without mutating the provider result")
 	}
 
@@ -246,7 +236,7 @@ func TestBatchSingleTranslatableNodeJoinsAndCaches(t *testing.T) {
 
 func TestBatchFallbackSharesQuotaCircuit(t *testing.T) {
 	text := &quotaTextProvider{}
-	nmt := &batchTestProvider{name: "BaiduLLM", response: batchTestResponse("一", "二")}
+	nmt := &batchTestProvider{name: "BaiduLLM", response: batchTestResponse("一")}
 	llm := &batchTestProvider{name: "BaiduLLM", response: batchTestResponse("llm")}
 	chain, err := newBaiduFallbackChain(text, &baiduFallbackServices{nmt: nmt, llm: llm}, func(p translator.TranslationService) translator.TranslationService { return p })
 	if err != nil {
@@ -259,6 +249,7 @@ func TestBatchFallbackSharesQuotaCircuit(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("IDEA status=%d body=%s", w.Code, w.Body)
 	}
+	nmt.response = batchTestResponse("一", "二")
 	if w := requestBatch(t, s, batchRequest{Texts: []string{"one", "two"}, To: "zh"}, ""); w.Code != 200 {
 		t.Fatalf("batch status=%d %s", w.Code, w.Body)
 	}

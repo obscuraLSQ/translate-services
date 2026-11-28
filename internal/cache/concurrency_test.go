@@ -78,7 +78,7 @@ func awaitConcurrency(t *testing.T, ch <-chan struct{}) {
 
 func TestBaiduCacheConcurrentRequests(t *testing.T) {
 	for _, provider := range []string{"text", "nmt", "llm"} {
-		for _, route := range []string{"single", "batch", "single_uncached", "batch_uncached"} {
+		for _, route := range []string{"one_node", "multi_node", "one_node_uncached", "multi_node_uncached"} {
 			for _, scenario := range []string{"overlap_2", "async_write_gap", "overlap_3"} {
 				if strings.HasSuffix(route, "_uncached") && scenario == "async_write_gap" {
 					continue
@@ -111,9 +111,12 @@ func TestBaiduCacheConcurrentRequests(t *testing.T) {
 						} else {
 							calls.Add(1)
 						}
-						_ = json.NewEncoder(w).Encode(map[string]any{
-							"from": "en", "to": "zh", "trans_result": []map[string]string{{"src": q, "dst": "你好"}},
-						})
+						parts := strings.Split(q, "\n")
+						results := make([]map[string]string, len(parts))
+						for i, part := range parts {
+							results[i] = map[string]string{"src": part, "dst": "你好"}
+						}
+						_ = json.NewEncoder(w).Encode(map[string]any{"from": "en", "to": "zh", "trans_result": results})
 					}))
 					defer upstream.Close()
 					defer unblock()
@@ -135,11 +138,11 @@ func TestBaiduCacheConcurrentRequests(t *testing.T) {
 					}
 					cached := NewCachedTranslationService(service, store, CachedServiceConfig{Enabled: !strings.HasSuffix(route, "_uncached")})
 					invoke := func(callCtx context.Context, q string) error {
-						if strings.HasPrefix(route, "batch") {
-							_, e := cached.TranslateBatch(callCtx, []string{q}, "en", "zh", provider)
-							return e
+						texts := []string{q}
+						if strings.HasPrefix(route, "multi_node") && q != "blocker" {
+							texts = append(texts, "world")
 						}
-						_, e := cached.TranslateWithModel(callCtx, q, "en", "zh", nil, provider)
+						_, e := cached.TranslateBatch(callCtx, texts, "en", "zh", provider)
 						return e
 					}
 					if scenario == "async_write_gap" {
@@ -205,13 +208,10 @@ func TestBaiduCacheConcurrentRequests(t *testing.T) {
 }
 
 type concurrencyProvider struct {
-	fn func(context.Context) (*translation.Response, error)
+	fn func(context.Context) (*translation.BatchResult, error)
 }
 
-func (p concurrencyProvider) Translate(ctx context.Context, _, _, _ string, _ []string) (*translation.Response, error) {
-	return p.fn(ctx)
-}
-func (p concurrencyProvider) TranslateWithModel(ctx context.Context, _, _, _ string, _ []string, _ string) (*translation.Response, error) {
+func (p concurrencyProvider) TranslateBatch(ctx context.Context, texts []string, _ string, _ string, _ string) (*translation.BatchResult, error) {
 	return p.fn(ctx)
 }
 func (concurrencyProvider) GetName() string   { return "concurrency-test" }
@@ -225,7 +225,7 @@ func awaitCacheIdle(t *testing.T, service *CachedTranslationService) {
 	defer timeout.Stop()
 	for {
 		service.flightMu.Lock()
-		count := len(service.flights) + len(service.batchFlights)
+		count := len(service.batchFlights)
 		service.flightMu.Unlock()
 		if count == 0 {
 			return
@@ -239,7 +239,7 @@ func awaitCacheIdle(t *testing.T, service *CachedTranslationService) {
 }
 
 func TestCacheFlightReleasedAfterWrite(t *testing.T) {
-	for _, route := range []string{"single", "batch"} {
+	for _, route := range []string{"one_node", "multi_node"} {
 		for _, outcome := range []string{"success", "failure", "timeout"} {
 			t.Run(route+"/"+outcome, func(t *testing.T) {
 				store := &concurrencyCache{values: make(map[string][]byte), writeStarted: make(chan struct{}), allowWrite: make(chan struct{})}
@@ -250,20 +250,21 @@ func TestCacheFlightReleasedAfterWrite(t *testing.T) {
 					store.writeErr = errors.New("cache unavailable")
 				}
 				var calls atomic.Int32
-				provider := concurrencyProvider{fn: func(context.Context) (*translation.Response, error) {
+				provider := concurrencyProvider{fn: func(context.Context) (*translation.BatchResult, error) {
 					calls.Add(1)
-					return &translation.Response{Src: "en", Sentences: []translation.Sentence{{Orig: "hello", Trans: "你好"}}}, nil
+					result := &translation.BatchResult{SourceLang: "en", Segments: []translation.Segment{{Original: "hello", Text: "你好"}}}
+					if route == "multi_node" {
+						result.Segments = append(result.Segments, translation.Segment{Original: "world", Text: "世界"})
+					}
+					return result, nil
 				}}
 				service := NewCachedTranslationService(provider, store, CachedServiceConfig{Enabled: true, WriteTimeout: 100 * time.Millisecond})
 				invoke := func() (*translation.BatchResult, error) {
-					if route == "batch" {
-						return service.TranslateBatch(context.Background(), []string{"hello"}, "en", "zh", "")
+					texts := []string{"hello"}
+					if route == "multi_node" {
+						texts = append(texts, "world")
 					}
-					response, err := service.Translate(context.Background(), "hello", "en", "zh", nil)
-					if response == nil {
-						return nil, err
-					}
-					return &translation.BatchResult{SourceLang: response.Src, Segments: []translation.Segment{{Text: response.Sentences[0].Trans}}}, err
+					return service.TranslateBatch(context.Background(), texts, "en", "zh", "")
 				}
 				first, err := invoke()
 				if err != nil {
@@ -298,13 +299,8 @@ func TestCacheFlightReleasedAfterWrite(t *testing.T) {
 }
 
 func TestCacheFlightWaiterCancellationAndResponseIsolation(t *testing.T) {
-	fixture := &translation.Response{
-		Src: "en", Sentences: []translation.Sentence{{Trans: "你好"}},
-		Dict:                    []translation.Dictionary{{Entry: []translation.DictEntry{{ReverseTranslation: []string{"hello"}}}}},
-		Spell:                   &translation.SpellCheck{SpellRes: "hello"},
-		LDResult:                &translation.LanguageDetectionResult{Srclangs: []string{"en"}, SrclangsConfidences: []float64{1}},
-		AlternativeTranslations: []translation.AlternativeTranslation{{Alternative: []translation.Alternative{{WordPostproc: "您好"}}}},
-		Examples:                &translation.Examples{Examples: []translation.Example{{Text: "example", LabelInfo: &translation.LabelInfo{Subject: []string{"subject"}}}}},
+	fixture := &translation.BatchResult{
+		SourceLang: "en", Segments: []translation.Segment{{Text: "你好"}},
 	}
 	store := &concurrencyCache{values: make(map[string][]byte), writeStarted: make(chan struct{}), allowWrite: make(chan struct{})}
 	defer close(store.allowWrite)
@@ -312,7 +308,7 @@ func TestCacheFlightWaiterCancellationAndResponseIsolation(t *testing.T) {
 	var once sync.Once
 	unblock := func() { once.Do(func() { close(release) }) }
 	defer unblock()
-	provider := concurrencyProvider{fn: func(context.Context) (*translation.Response, error) {
+	provider := concurrencyProvider{fn: func(context.Context) (*translation.BatchResult, error) {
 		close(started)
 		<-release
 		return fixture, nil
@@ -321,16 +317,19 @@ func TestCacheFlightWaiterCancellationAndResponseIsolation(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	type result struct {
-		response *translation.Response
+		response *translation.BatchResult
 		err      error
 	}
 	ownerResult := make(chan result, 1)
-	go func() { r, e := service.Translate(ctx, "hello", "en", "zh", nil); ownerResult <- result{r, e} }()
+	go func() {
+		r, e := service.TranslateBatch(ctx, []string{"hello"}, "en", "zh", "")
+		ownerResult <- result{r, e}
+	}()
 	awaitConcurrency(t, started)
 	waitCtx, waitCancel := context.WithCancel(ctx)
 	waiter := &concurrencyContext{Context: waitCtx, entered: make(chan struct{})}
 	waitResult := make(chan error, 1)
-	go func() { _, err := service.Translate(waiter, "hello", "en", "zh", nil); waitResult <- err }()
+	go func() { _, err := service.TranslateBatch(waiter, []string{"hello"}, "en", "zh", ""); waitResult <- err }()
 	awaitConcurrency(t, waiter.entered)
 	waitCancel()
 	if err := <-waitResult; !errors.Is(err, context.Canceled) {
@@ -342,15 +341,8 @@ func TestCacheFlightWaiterCancellationAndResponseIsolation(t *testing.T) {
 		t.Fatal(owner.err)
 	}
 	awaitConcurrency(t, store.writeStarted)
-	owner.response.Sentences[0].Trans = "changed"
-	owner.response.Dict[0].Entry[0].ReverseTranslation[0] = "changed"
-	owner.response.Spell.SpellRes = "changed"
-	owner.response.LDResult.Srclangs[0] = "changed"
-	owner.response.LDResult.SrclangsConfidences[0] = 0
-	owner.response.AlternativeTranslations[0].Alternative[0].WordPostproc = "changed"
-	owner.response.Examples.Examples[0].Text = "changed"
-	owner.response.Examples.Examples[0].LabelInfo.Subject[0] = "changed"
-	shared, err := service.Translate(ctx, "hello", "en", "zh", nil)
+	owner.response.Segments[0].Text = "changed"
+	shared, err := service.TranslateBatch(ctx, []string{"hello"}, "en", "zh", "")
 	if err != nil || !reflect.DeepEqual(shared, fixture) {
 		t.Fatalf("shared response mutated: %+v err=%v", shared, err)
 	}
@@ -365,7 +357,7 @@ func TestCacheFlightFailureReleasesWaitersAndAllowsRetry(t *testing.T) {
 			defer unblock()
 			var calls atomic.Int32
 			upstreamErr := errors.New("upstream failed")
-			provider := concurrencyProvider{fn: func(context.Context) (*translation.Response, error) {
+			provider := concurrencyProvider{fn: func(context.Context) (*translation.BatchResult, error) {
 				if calls.Add(1) == 1 {
 					close(started)
 					<-release
@@ -374,7 +366,7 @@ func TestCacheFlightFailureReleasesWaitersAndAllowsRetry(t *testing.T) {
 					}
 					return nil, upstreamErr
 				}
-				return &translation.Response{Sentences: []translation.Sentence{{Trans: "recovered"}}}, nil
+				return &translation.BatchResult{Segments: []translation.Segment{{Text: "recovered"}}}, nil
 			}}
 			service := NewCachedTranslationService(provider, &concurrencyCache{values: make(map[string][]byte)}, CachedServiceConfig{Enabled: true})
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -387,7 +379,7 @@ func TestCacheFlightFailureReleasesWaitersAndAllowsRetry(t *testing.T) {
 						t.Errorf("unexpected panic: %v", p)
 					}
 				}()
-				_, err := service.Translate(ctx, "hello", "en", "zh", nil)
+				_, err := service.TranslateBatch(ctx, []string{"hello"}, "en", "zh", "")
 				if failure == "error" && !errors.Is(err, upstreamErr) {
 					t.Errorf("owner err=%v", err)
 				}
@@ -396,7 +388,7 @@ func TestCacheFlightFailureReleasesWaitersAndAllowsRetry(t *testing.T) {
 			results := make(chan error, 2)
 			for i := 0; i < 2; i++ {
 				waiter := &concurrencyContext{Context: ctx, entered: make(chan struct{})}
-				go func() { _, err := service.Translate(waiter, "hello", "en", "zh", nil); results <- err }()
+				go func() { _, err := service.TranslateBatch(waiter, []string{"hello"}, "en", "zh", ""); results <- err }()
 				awaitConcurrency(t, waiter.entered)
 			}
 			unblock()
@@ -407,7 +399,7 @@ func TestCacheFlightFailureReleasesWaitersAndAllowsRetry(t *testing.T) {
 				}
 			}
 			awaitCacheIdle(t, service)
-			if _, err := service.Translate(ctx, "hello", "en", "zh", nil); err != nil {
+			if _, err := service.TranslateBatch(ctx, []string{"hello"}, "en", "zh", ""); err != nil {
 				t.Fatal(err)
 			}
 			awaitCacheIdle(t, service)

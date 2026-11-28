@@ -12,7 +12,7 @@ import (
 )
 
 func TestIdeaEntryPointSkipsAuthAndSharesTranslation(t *testing.T) {
-	provider := &batchTestProvider{name: "test", response: batchTestResponse("你好", "世界")}
+	provider := &batchTestProvider{name: "test", response: batchTestResponse("你好\n世界")}
 	cfg := &config.Config{
 		Server:      config.ServerConfig{AccessToken: "test-token"},
 		Translation: config.TranslationConfig{Model: "llm"},

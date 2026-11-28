@@ -1,77 +1,154 @@
-# Architecture
+# 架构设计
 
-Last verified: 2026-11-27
+网页翻译的难点不仅是调用翻译 API。客户端以文本节点为单位回填结果，翻译厂商却可能合并或拆分句段；同一页面会并发请求，厂商又有 QPS 和额度限制。系统需要同时守住节点对应关系、调用成本和失败后的行为边界。
+
+本文沿着请求路径解释职责划分及其取舍。部署参数见 [本机部署](DOCKER_LOCAL.md)，测试入口见 [可靠性验证](RELIABILITY.md)，历史决策见 [ADR](DECISIONS.md)。
 
 ## System Overview
 
-The executable loads `config.Config`, creates a structured logger and `server.Server`, then starts an Echo HTTP server. `app.New` selects a `translation.TranslationService`, applies per-provider Redis caching and Baidu fallback, then main injects the assembled service into the HTTP server.
+### 让两种客户端协议汇入同一条翻译链
 
-Local Docker uses nonroot Alpine with HTTPS roots. Compose publishes translation on loopback 60024, mounts config read-only, supplies optional `ACCESS_TOKEN` and rotates logs. Private Redis health gates translator startup; environment enables caching at `redis:6379`. Build excludes runtime config; native defaults are unchanged. See `DOCKER_LOCAL.md`.
+KISS 提交一组网页文本，IDEA Translation 提交一个字符串。两者的差别集中在 HTTP 输入输出；缓存、数量校验和降级需要解决的是同一件事：把有序原文变成对应的有序译文。
 
-Compose runs pinned Prometheus/Grafana on loopback 9090/3000. Prometheus scrapes `translator:60024` every 15 seconds with the optional token and private runtime credentials, retaining 7-day/512-MB history in a volume. Read-only `monitoring/grafana` files provision a Prometheus datasource and 24-query Chinese dashboard as the anonymous Viewer homepage; Grafana has its own volume. Application counters/uptime still reset on process restart.
+因此，入口先适配为中立批量契约，单条请求就是长度为 1 的批次。业务链只处理 `BatchResult/Segment`，返回时再由各自的 Handler 编码客户端格式。百度响应无需先转换成 Google 格式，再转换成 KISS 格式。
+
+![客户端、协议适配与翻译业务的数据流](diagrams/core-data-flow.png)
+
+完整的降级装配和状态机图见 [核心架构图](CORE_ARCHITECTURE.md)。
+
+### 把复杂度放在真正产生差异的位置
+
+HTTP 层理解客户端协议；Provider 理解厂商协议；缓存理解请求身份和结果复用；app 理解如何把它们装配起来。这样的边界让协议变化与厂商变化各自收敛在少量文件内，也让错误能在拥有足够上下文的位置处理。
+
+当前厂商实现只有百度。扩展能力来自清晰的依赖方向和结果契约；跨厂商路由等策略留到出现真实需求时再抽象。
 
 ## Components
 
-| Component | Responsibility | Primary Files | Status |
-|---|---|---|---|
-| Application | Load config, log startup, handle signals/shutdown | `main.go` | Implemented |
-| Configuration | YAML file, environment overrides, validation/defaults | `internal/config` | Implemented |
-| HTTP server | Echo routes, middleware, request validation, error mapping | `internal/server` | Implemented |
-| Translation contracts | Service/capability interfaces, response types, structural validation | `internal/translation` | Implemented |
-| Generic batch dispatch | Native batch or sequential single calls | `internal/service/batch.go` | Implemented |
-| App composition | Create providers/cache, assemble fallback and own cache lifecycle | `internal/app` | Implemented |
-| DeepLX adapter | JSON HTTP translation with retries and model support | `internal/provider/deeplx` | Implemented |
-| Baidu adapters | Signed form and API-key JSON requests, language mapping, throttling/limits | `internal/provider/baidu` | Implemented |
-| Baidu fallback | Nested general -> nmt -> llm routing, independent monthly machine-tier probes | `internal/provider/baidu/baidu_fallback.go` | Implemented |
-| Cache decorator | Redis lookup/write around provider calls | `internal/cache` | Implemented |
-| Metrics | Process singleton Registry, neutral metrics and HTTP exposition | `internal/metrics` | Implemented |
+### 接口位于底层，实例在入口装配
+
+`internal/translation` 只依赖标准库，定义 `TranslationService`、中立结果和通用校验。接口要求 `TranslateBatch`、`GetName`、`IsAvailable`，成功结果必须与输入逐项对应且译文非空。
+
+| 边界 | 负责什么 | 为什么放在这里 |
+|---|---|---|
+| `internal/server` | 请求解析、协议校验、位置回填、响应编码 | 客户端字段和响应结构不进入翻译业务 |
+| `internal/service` | 验证批量契约，完整委托一次，验证返回结果 | 各入口与包装器复用一致的成功标准 |
+| `internal/provider/baidu` | 清洗、聚合、上游认证与解析、限速、百度降级 | 厂商限制和错误含义需要厂商知识 |
+| `internal/cache` | 中立结果缓存、并发合并、异步写入 | 复用翻译结果不需要了解百度响应格式 |
+| `internal/app` | 创建实例、包装缓存、装配降级链、管理 Redis 连接 | 把具体依赖集中在组合根，避免 HTTP 层承担工厂职责 |
+| `internal/config` | 配置读取、覆盖与校验 | 将运行方式与翻译实现分开 |
+| `internal/metrics` | 共享指标注册和记录 | 各层可以上报，监控包不反向依赖业务包 |
+
+`main` 负责启动和退出，通过 `app.New` 得到装配完成的服务，再注入 server。server 无需导入具体厂商或创建缓存；cache 也不依赖 Provider。需要改变装配方式时，改动集中在 app。
+
+Temporary：`internal/translator` 保留迁移期别名与转发，新实现依赖底层契约，具体实现仍归 app 和 Provider。
 
 ## Data Flow
 
-1. `main` loads `config.yaml` (or `CONFIG_FILE`) and applies environment overrides. A missing/unreadable file is an error; `config.example.yaml` is never loaded automatically. HTTP Bearer auth is configured only through `ACCESS_TOKEN`; YAML does not load a token.
-2. `app.New` creates the selected provider and shared Redis connection. With `baidu_fallback_enabled`, it nests two `BaiduFallbackService` instances: general text -> nmt -> llm. General, nmt and llm use separate adapter instances and cache decorators. Both machine-tier probes bypass Redis. Model-layer calls are pinned to `nmt` and `llm` even when request/configuration specifies another model; direct provider mode preserves model selection.
-3. Echo middleware applies recovery, request IDs, a 2 MB body limit, timeout, request logging, and Prometheus instrumentation.
-4. `GET /idea/v1/translate` accepts IDEA Translation 3.9.3 Google v1 query fields and adapts a one-segment neutral result to the plugin response. `POST /translate/batch` accepts KISS's ordered text array and returns neutral `{text,src}` objects. Both call the same batch orchestration and provider/fallback/cache chain; only the IDEA adapter emits Google v1 response fields.
-5. Baidu adapters map upstream results into neutral segments and construct Google response objects only for single-route calls. `54004` trips the current machine tier and advances to the next tier. General text and nmt each track their own quota state. The first eligible real request next Beijing calendar month probes the exhausted tier without Redis; only valid translation results restore priority. A healthy higher tier prevents lower tiers from being called or probed until needed. Transient transport errors, provider timeouts and upstream 408/502/503/504 advance only the current request without changing quota state. Transient probes remain eligible for the next real request; quota and permanent probe failures defer another month. Request cancellation/deadline and other errors return directly. Final llm errors return without another circuit breaker.
-6. `POST /translate/batch` accepts KISS default aggregate JSON (`texts`, `from`, `to`) and returns ordered `{text,src}` objects. The handler applies optional BatchPreparer policy through generic orchestration, preserves original blank/prepared-empty nodes locally and maps nonempty results back by position. Baidu owns tag/entity cleaning, whitespace folding and its joined 2,000-rune/6,000-byte limit. DeepLX receives original nonblank nodes without these Baidu restrictions. The HTTP body limit applies to all providers. There is no automatic splitting or partial recovery.
-7. `TranslateBatch` dispatches to optional `BatchTranslationService` implementations, returning neutral BatchResult/Segment with one nonempty segment per input in order. Baidu text/NMT/LLM explicitly implement newline aggregation, joining multiple sentences only for one submitted node; native multi-node results require exact counts and never retry as singles. Providers without native batch support use TextTranslationService sequentially with the requested languages/model; each node's segments are joined within that node. Baidu and DeepLX both expose neutral text results. Legacy providers exposing only Google single methods retain an internal compatibility adapter. Any failure stops the batch and returns no partial result. Mixed detected sources use the requested source (or `auto` when absent), since the response has one common `SourceLang`. Fallback/cache decorators forward batch calls, preserving validation before caching/monthly recovery. `ErrBatchResult` advances only the current batch; invalid monthly probes stay eligible, and final invalid results return 502.
+### 用一条 KISS 请求说明各层如何合作
 
-## Interfaces And Contracts
+1. **协议入口保留原始位置。** `POST /translate/batch` 接收 `texts/from/to`，数组下标就是批内对应关系。Handler 保存原文和位置，为最终回填保留依据。
+2. **厂商准备决定提交内容。** Handler 通过可选 `BatchPreparer` 获取清洗结果，保留清洗后为空的节点，只把非空节点送入翻译链。清洗规则和大小限制来自 Provider，HTTP 层只处理位置映射。
+3. **装配好的业务链决定复用与路由。** `service.TranslateBatch` 校验后委托完整批次。启用百度降级时，先根据当前层状态选择正常调用、探测或下一层；正常调用使用该层缓存，探测使用原始实例。
+4. **Provider 完成聚合与结构校验。** 百度把节点内空白折叠，再用换行连接成 `q`，解析上游结构化分段。结果通过数量与非空校验后，才能成为缓存内容或恢复熔断的依据。
+5. **协议出口恢复客户端需要的结构。** KISS Handler 将译文放回原位置，补回本地保留的节点，返回有序 `[{text,src},...]`。
 
-`translation.TranslationService` requires `Translate`, `TranslateWithModel`, `GetName`, and `IsAvailable`. Optional neutral text/batch, batch preparation, single-response normalization and cache-key-variant capabilities live alongside response types and structural validation in `internal/translation`, which imports only standard-library packages. `internal/service` depends only on these contracts; cache production code depends on contracts and generic orchestration, not provider implementations. `internal/provider/baidu` and `internal/provider/deeplx` each own their adapter implementation and settings. They depend on core contracts plus shared HTTP/language helpers; Baidu also uses generic batch orchestration. `internal/app` depends on providers, config and cache to assemble the service. `main` passes that service to `server.New`; missing service dependencies are errors, never implicit construction. The HTTP server does not import app, cache or provider implementations.
+例如 `['Hello', ' ', 'World']` 只提交两个待译节点，但客户端仍收到三个位置。这样既保留对应关系，也避免把没有待译内容的节点发给上游。
 
-Temporary: `internal/translator` retains interface/type aliases and forwarding functions for source compatibility, including aliases/forwarders to the app factory; it contains no factory implementation. Public HTTP JSON, configuration, routes and fallback policy are preserved. The optional internal batch capability now returns neutral BatchResult; its implementations must adopt that signature.
+`BatchPreparer` 必须确定、幂等、保留数量和顺序，且不发网络请求。cache 和 fallback 只转发此能力；Provider 直接被调用时也会准备输入，避免绕过 HTTP 后失去厂商校验。
 
-The only Google v1 HTTP adapter is `GET /idea/v1/translate` for IDEA Translation 3.9.3. Only this exact GET route bypasses Bearer auth; KISS `POST /translate/batch` retains auth and does not use Google request/response types. The old KISS `/translate_a/single` endpoint is removed. Browser clients extract webpage nodes and restore translations. Full HTML/file translation is outside scope: simulated document builders, `/translate_a/t` and `/translate_a/element.js` were removed with `internal/server/googlecompat`. Built-in KISS batches and IDEA's one-text call use neutral segments through orchestration, fallback, in-flight sharing and caching; Google response adaptation occurs only at the IDEA HTTP boundary.
+### IDEA 单条请求为什么也使用批量契约
 
-The `/translate/batch` route follows KISS's custom aggregate protocol, requiring no Hooks in aggregate mode. A one-node request is still a batch. The default KISS nonaggregate protocol is not accepted; clients can configure hooks to wrap a single text in a one-element `texts` array. Hooks do not add automatic splitting/retries. Array positions provide batch identity; IDs are not sent upstream. Count validation cannot establish semantic completeness or detect reordered translations. The backend never guesses boundaries by splitting translated newlines.
+`GET /idea/v1/translate` 将 `query.text` 包装成单元素批次，共享相同的 Provider、缓存与降级链，仅在响应出口生成 Google v1 字段。KISS 聚合模式直接使用自己的协议，无需理解 Google 响应。
 
-The optional batch interface is independent of the HTTP aggregation protocol: one HTTP batch can result in several upstream calls. Empty input arrays/blank nodes are rejected by the dispatcher before provider calls, and canceled contexts stop sequential dispatch. BatchPreparer preserves node count/order and returns prepared text without mutating original inputs or calling upstream. Cache decorators forward it; the Baidu fallback wrapper shares the vendor policy without touching circuit state. Direct Baidu batch methods also clean and check limits before upstream calls. DeepLX unsuccessful or empty provider results return errors; provider-specific retries/classification remain out of scope while it is unmaintained.
+这里没有等待多个独立请求后再合并的微批窗口。跨请求聚合需要额外处理排队延迟、取消、超时和拆分回填。个人使用场景先复用单元素批量链路，避免为单条入口引入另一套调度器。
 
-## Data And Storage
+## 为什么批量翻译优先保证对应关系
 
-The service has no local application database. Redis is optional and stores provider/model-aware translations with a default 72-hour TTL. Cache failures degrade to direct calls. Fallback circuit state is process-local and is not persisted across restarts or instances. App owns the single shared cache connection: `Services.Close` closes it once, and main invokes it after HTTP shutdown or HTTP startup failure. Cache decorators and the HTTP server do not close this connection. Redis initialization failures continue without caching.
+### 数量不符时，整批拒绝比猜测回填更可靠
 
-Compose persists AOF/everysec in `redis_data` with 128-MB allkeys-lru; TTL continues offline.
+两个节点被上游合成一个结果后，后端没有可靠依据判断译文应该在哪里切开。任意按换行拆分、补空项或截断，都可能把一段译文放进错误的网页节点。
 
-Baidu `recentBaiduCache` is a per-adapter in-flight request map, not a completed-result TTL cache. `beginFlight` registers or finds compatible calls; `finishFlight` publishes the result, closes a notification channel for all waiters, and deletes the current entry after normal success/error returns. Each caller receives a deep response copy.
+因此，多节点批次要求数量完全一致且每项非空。失败时当前层返回 `ErrBatchResult`；启用降级则整批进入下一层，最终仍失败就返回错误。系统不缓存部分译文，也不自动拆成单条重新发送，避免隐藏额外调用和部分成功状态。
 
-Each enabled Redis decorator also coalesces identical requests from lookup through asynchronous write completion. Its request identity separates single/batch calls and includes original texts, languages, model, and single-call `dt`. Results are broadcast immediately; a ready flight remains reusable until the bounded write succeeds, fails, or times out, closing the previous duplicate-call window. Failed loads release waiters and records; a waiting caller can cancel independently. These maps are per-instance/process-local, require no TTL sweeper, and are released on process exit. Redis translations have their own TTL. See [cache lifecycle and diagrams](BAIDU_CACHE_LIFECYCLE.md).
+只有一个输入节点时，归属关系没有歧义：上游返回多个非空句段，可以按顺序合并回同一个节点。这个例外放在百度包内，因为它处理的是百度分句行为。
 
-Single cache values retain their existing flattened format. Batch values serialize neutral SourceLang/Segments in `batch-v2-<provider>` namespaces, keyed by the JSON text sequence, source/target languages and model. Reads validate structure, and only valid results are written asynchronously with the configured TTL. Old batch-v1 Google-shaped values are ignored and expire under their existing TTL. Uncached monthly probes bypass both formats. Batch caching uses the explicitly requested language/model rather than single-route alias expansion.
+### 校验跟随结果产生的边界
 
-## External Dependencies
+Provider 校验上游分段，缓存校验读取和写入的数据，fallback 在记录探测成功前通过通用调用校验结果。虽然它们复用同一组数量与非空规则，但各自保护不同边界：上游格式、历史缓存和状态转换。
 
-Echo handles HTTP, middleware and routing; Prometheus client_golang exposes metrics through `internal/metrics`; Zerolog provides logs; go-redis connects to Redis; YAML parsing loads configuration. DeepLX and Baidu are remote APIs.
+这能防止 HTTP 200 或一份不完整结果被当作成功，却不能证明语义、占位符或顺序一定正确。同数量的重排仍可能通过检查。系统不承担通用 HTML 解析和翻译质量纠错，网页 DOM 由客户端管理。
 
-## Cross-Cutting Constraints
+## 为什么把临时降级和月度熔断分开
 
-HTTP, app, cache and providers depend one-way on `internal/metrics`, which imports no business packages. Its process singleton owns an independent Registry, start time and collectors. Business names use `translation_`; providers resolve fixed actual-service labels through optional `MetricsService(model)`, forwarded by cache. HTTP counters exclude scrapes/health; upstream attempts exclude queue cancellations/cache/shared results. Circuit gauges follow locked owner state and validated probe results. Uptime/counters reset on restart; scrape `up` detects offline processes. See [metric definitions](METRICS.md).
+### 额度耗尽改变后续路由，网络抖动只影响本次请求
 
-Provider calls honor request context and configured timeouts. Baidu enforces upstream size limits and serializes requests per adapter instance, with a shared 100 ms minimum interval policy for both general and LLM translation. Provider credentials are configuration inputs; HTTP Bearer auth uses only the `ACCESS_TOKEN` environment variable. Secrets must not be stored in project memory or source control.
+百度链按 `Text → NMT → LLM` 处理，前两层各维护独立的月度额度状态。app 嵌套两层相同的 fallback 状态机，固定 NMT、LLM 的模型，避免调用参数把不同层变成同一种服务。
 
-Translation logs contain metadata only, at DEBUG as well as INFO/WARN/ERROR: no original/translated text, summaries, IPs, cache keys, full URLs/query strings, raw errors or panic values/stacks. HTTP request IDs propagate via context to provider/cache/fallback events. Handler completion records languages, input characters, duration/status and batch original/submitted/returned counts; upstream events identify the actual provider/model and raw returned segment count before batch normalization/validation. Cache events report hit/miss (shared-flight reuse is a separate DEBUG event); fallback events record typed failure reason, probe flag and whether the request advances. Error logging extracts categories/numeric codes/status without formatting messages. HTTP translation responses and cache values are unchanged. See [logging fields](LOGGING.md).
+| 失败原因 | 当前请求 | 后续请求的选择依据 |
+|---|---|---|
+| 额度类错误 `54004` | 尝试下一层 | 当前层熔断，等待月度探测 |
+| 可恢复网络错误、上游临时超时、HTTP 408/502/503/504 | 上下文仍有效时尝试下一层 | 不记录额度耗尽，下次仍优先尝试该层 |
+| 数量不符或空译文 | 尝试下一层 | 本批无效，不据此推断当月额度 |
+| 永久错误、取消或请求总超时 | 返回错误 | 不继续消耗请求预算 |
 
-All Baidu adapters preserve English source hints (`en`, including existing `en-US`/`en-GB` aliases) and replace other source hints with `auto` before upstream calls and in-flight merging. Single-cache lookup keys use the same source policy; batch cache keys continue to isolate the requested source. Target mapping and upstream-detected response languages remain unchanged. This mitigates incorrect client language hints without adding retries or changing fallback error classification.
+同一请求不反复重试当前层，LLM 失败后直接返回。这样复用既有降级链，就能覆盖短暂故障，无需再引入退避队列或网络熔断计时器。代价是持续故障期间，后续请求仍可能先尝试故障层。
 
-Request boundary: KISS accepts ordered text arrays; IDEA `query.text` is limited to 6000 Unicode characters and requires a target language other than `auto`. server.max_body_bytes defaults to 131072 bytes. Nonempty `ACCESS_TOKEN` protects all routes except /healthz and GET /idea/v1/translate.
+### 月度探测使用真实请求，并绕过结果缓存
+
+额度熔断后，到下一个北京时间自然月的首个符合条件的真实请求，才尝试当前层。每层互斥状态只允许一个探测，其余并发请求继续走下一层；低层只有在路由到达时才会探测。
+
+探测必须引用原始 Provider。Redis 命中只能说明以前翻译成功，无法证明现在额度恢复。探测的首次返回还必须满足本批数量和非空要求，才能解除熔断；仅有成功状态码不够。
+
+临时错误、无效结果或取消后仍保留探测资格；额度错误或永久错误将下一次探测推到再下个月。永久错误、取消和总超时仍直接返回。一次有效探测只决定当前状态转换，不预测下一次请求。
+
+选择真实请求，省去了定时任务和专用探测文本；代价是跨月首次请求可能多承担一次失败调用。按月恢复是项目的路由策略，不保证厂商所有套餐都按相同规则恢复额度。
+
+### 为什么不主动查询余额或持久化熔断
+
+主动查询余额需要维护额外接口、凭据和同步周期；本地字符统计又不能准确替代厂商计费。个人场景采用上游错误触发降级，记录提交量作为观察数据，不维护精确余额账本。
+
+额度状态留在进程内，重启后重新尝试上游。这样避免为少量路由状态增加存储和恢复逻辑；代价是重启或多实例运行可能重复遇到额度错误。Redis 用于翻译复用，不承担分布式熔断协调。
+
+## 为什么缓存有两种并发合并边界
+
+### Redis 负责历史结果，Provider 负责进行中的相同调用
+
+Redis 保存可跨请求、跨重启复用的中立批量结果，键包含有序文本、源语言、目标语言、模型及服务命名空间。两个客户端因此可以复用相同业务结果，又不会把不同模型或节点边界混在一起。`batch-v2-` 隔离缓存格式，旧键不主动迁移或删除。
+
+启用降级时，每层保留独立的适配器和缓存，探测另持原始实例。若只在整条链外缓存最终译文，缓存命中可能掩盖当前应走哪一层，也不能证明被熔断层恢复。
+
+百度的 `recentBaiduCache` 只合并进行中的上游调用，完成后移除记录，不保存历史译文。因此即使 Redis 关闭或探测绕过 Redis，Provider 仍能避免一部分并发重复调用。它不需要为历史 Key 增加 TTL 清理器。
+
+### 先交付结果，等异步写入结束后再释放记录
+
+Redis 包装器合并的范围更长：从首次查缓存一直覆盖到异步 SET 结束。若翻译一返回就删除记录，新请求可能在 SET 完成前再次未命中并穿透到上游。
+
+结果就绪后先保存到 flight，再广播给等待者；异步写入期间，后续请求仍能读取这份 ready 结果。直到 SET 成功、失败或超时才移除记录。默认写入超时为 5 秒，避免慢缓存让记录无限等待。调用方获得独立结果副本，等待者可独立取消。
+
+这让页面无需等待 Redis 写完，也封住了写入窗口。缓存初始化或读写失败会退化为直接翻译，不把成功译文变成缓存错误。默认结果 TTL 为 72 小时；详细时序见 [缓存生命周期](BAIDU_CACHE_LIFECYCLE.md)。
+
+## 为什么限速和清洗留在百度包内
+
+百度需要把节点合并为单个 `q`，因此由百度包负责清洗、折叠段内空白、换行聚合，以及聚合后的 2,000 Unicode 字符／6,000 字节限制。超限交给客户端减小批次，服务端不再隐式拆批。
+
+语言映射同样是厂商策略：保留英文提示，其他源语言提示改为 `auto`，减少插件误识别或语言代码不兼容的影响；请求源语言与模型仍参与缓存隔离。
+
+每个适配器串行发送，间隔约 100 毫秒，以控制该实例的 10 QPS。限速属于实际发请求的位置，缓存命中无需排队。它不是账号级或跨进程全局限制；增加实例时需重新评估总调用量。
+
+## 为什么监控集中，运行状态分开保存
+
+HTTP、缓存和 Provider 都需要上报指标。让它们单向调用独立的 `internal/metrics`，可以统一 Registry，又不让监控反向依赖业务形成循环。进程单例符合当前单进程服务的使用方式，指标以中立 `translation_` 命名，通过固定服务标签区分实际层级。
+
+HTTP 请求数、上游调用数、缓存命中和共享结果分别计数，因为一个页面请求不等于一次计费调用。服务离线由 Prometheus 的 `up` 判断，提交字符数只表示调用规模。日志用请求 ID 串联链路，保留数量、语言、耗时和分类错误，不记录原文、译文、IP、URL、缓存键或原始错误内容。参见 [指标](METRICS.md) 与 [日志](LOGGING.md)。
+
+应用计数器、运行时长、flight 和额度状态随进程重启清零；翻译缓存由 Redis 的 AOF 与数据卷保存，监控历史由 Prometheus 单独保存。不同生命周期分别管理，避免把运行状态误当持久业务数据。
+
+本机 Compose 把 Redis 一并编排，减少额外启动步骤；翻译和监控端口绑定回环地址，Redis 不发布端口。app 统一拥有共享 Redis 连接，在 HTTP 关闭后释放一次。运行配置只读挂载，令牌仅从 `ACCESS_TOKEN` 读取，配置缺失直接报错，避免误用示例配置启动。
+
+IDEA 3.9.3 的兼容入口因客户端限制免 Bearer 校验，范围仅限专用 GET 路由，另有 `/healthz` 用于健康检查。这一取舍依赖当前个人本机部署边界；若转向公网，需要重新设计入口保护，不能直接沿用本机配置。
+
+## 扩展从真实厂商差异出发
+
+新增厂商时，在独立 Provider 包中实现批量契约，由 app 创建和装配；需要清洗或输入限制时实现 `BatchPreparer`。厂商不支持原生聚合时，也应由自己的适配器履行完整批量契约，业务层无需猜测如何逐条调用。
+
+百度的三级额度链保留在百度包中。跨厂商路由、分布式状态、跨请求微批和部分结果修复，需要更多状态与失败语义，当前先不抽象。接口边界服务于这些真实变化，具体策略随着实际需求增加。

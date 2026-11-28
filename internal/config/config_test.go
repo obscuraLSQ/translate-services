@@ -21,15 +21,14 @@ func TestValidate(t *testing.T) {
 				Port:  "8080",
 				Debug: false,
 				Translation: TranslationConfig{
-					ServiceType: "deeplx",
-					APIKey:      "sk-test",
-					BaseURL:     "https://example.com",
+					ServiceType: "baidu",
+					Baidu:       BaiduConfig{AppID: "app", AppKey: "key"},
 				},
 			},
 			wantErr: false,
 		},
 		{
-			name: "missing api key",
+			name: "removed service rejected",
 			cfg: Config{
 				Port:  "8080",
 				Debug: false,
@@ -45,7 +44,6 @@ func TestValidate(t *testing.T) {
 				Port: "70000",
 				Translation: TranslationConfig{
 					ServiceType: "deeplx",
-					APIKey:      "sk-test",
 				},
 			},
 			wantErr: true,
@@ -53,10 +51,8 @@ func TestValidate(t *testing.T) {
 		{
 			name: "missing service type",
 			cfg: Config{
-				Port: "8080",
-				Translation: TranslationConfig{
-					APIKey: "sk-test",
-				},
+				Port:        "8080",
+				Translation: TranslationConfig{},
 			},
 			wantErr: true,
 		},
@@ -161,9 +157,10 @@ func TestLoadFromFile(t *testing.T) {
 port: "9000"
 debug: true
 translation:
-  service_type: "custom"
-  api_key: "sk-file"
-  base_url: "https://custom.example.com"
+  service_type: "baidu"
+  baidu:
+    app_id: "file-app"
+    app_key: "file-key"
 server:
   access_token: "file-token"
 `
@@ -181,9 +178,9 @@ server:
 	if cfg.Port != "9000" || !cfg.Debug {
 		t.Fatalf("Load() 未解析顶层字段: %#v", cfg)
 	}
-	if cfg.Translation.ServiceType != "custom" ||
-		cfg.Translation.APIKey != "sk-file" ||
-		cfg.Translation.BaseURL != "https://custom.example.com" {
+	if cfg.Translation.ServiceType != "baidu" ||
+		cfg.Translation.Baidu.AppID != "file-app" ||
+		cfg.Translation.Baidu.AppKey != "file-key" {
 		t.Fatalf("Load() 未解析 translation 字段: %#v", cfg.Translation)
 	}
 	if cfg.Server.AccessToken != "" {
@@ -201,9 +198,9 @@ func TestLoadEnvOverrides(t *testing.T) {
 	t.Setenv("CONFIG_FILE", path)
 	t.Setenv("PORT", "9100")
 	t.Setenv("DEBUG", "true")
-	t.Setenv("TRANSLATION_SERVICE", "custom")
-	t.Setenv("TRANSLATION_API_KEY", "sk-env")
-	t.Setenv("TRANSLATION_BASE_URL", "https://env.example.com")
+	t.Setenv("TRANSLATION_SERVICE", "baidu")
+	t.Setenv("BAIDU_APP_ID", "env-app")
+	t.Setenv("BAIDU_APP_KEY", "env-key")
 	t.Setenv("BAIDU_FALLBACK_ENABLED", "true")
 	t.Setenv("ACCESS_TOKEN", "env-token")
 
@@ -215,9 +212,9 @@ func TestLoadEnvOverrides(t *testing.T) {
 	if cfg.Port != "9100" || !cfg.Debug {
 		t.Fatalf("环境变量未覆盖顶层字段: %#v", cfg)
 	}
-	if cfg.Translation.ServiceType != "custom" ||
-		cfg.Translation.APIKey != "sk-env" ||
-		cfg.Translation.BaseURL != "https://env.example.com" ||
+	if cfg.Translation.ServiceType != "baidu" ||
+		cfg.Translation.Baidu.AppID != "env-app" ||
+		cfg.Translation.Baidu.AppKey != "env-key" ||
 		!cfg.Translation.BaiduFallbackEnabled {
 		t.Fatalf("环境变量未覆盖 translation 字段: %#v", cfg.Translation)
 	}
@@ -259,5 +256,19 @@ translation:
 
 	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "config.yaml") {
 		t.Fatalf("缺少 config.yaml 时应报错，实际 error=%v", err)
+	}
+}
+
+func TestRemovedDeepLXEnvironmentAliasesAreIgnored(t *testing.T) {
+	t.Setenv("TRANSLATION_SERVICE", "")
+	t.Setenv("TRANSLATION_MODEL", "")
+	t.Setenv("DEEPLX_SERVICE", "deeplx")
+	t.Setenv("DEEPLX_MODEL", "obsolete")
+	t.Setenv("DEEPLX_API_KEY", "obsolete")
+	t.Setenv("DEEPLX_BASE_URL", "https://obsolete.test")
+	cfg := defaultConfig()
+	applyEnvOverrides(cfg)
+	if cfg.Translation.ServiceType != "baidu" || cfg.Translation.Model != "" {
+		t.Fatalf("obsolete aliases applied: %+v", cfg.Translation)
 	}
 }

@@ -26,28 +26,3 @@ type Cache interface {
 	// Close 关闭连接
 	Close() error
 }
-
-// CachedTranslation 统一的缓存值结构
-// 支持所有翻译服务提供商的结果存储
-type CachedTranslation struct {
-	// ========== 原始请求信息 ==========
-	OriginalText string `json:"original_text"` // 翻译前的原始文本
-	SourceLang   string `json:"source_lang"`   // 源语言代码 (可能是 auto 检测后的结果)
-	TargetLang   string `json:"target_lang"`   // 目标语言代码
-
-	// ========== 翻译结果 ==========
-	TranslatedText string   `json:"translated_text"`        // 主要翻译结果
-	Alternatives   []string `json:"alternatives,omitempty"` // 备选翻译结果列表
-
-	// ========== 服务元信息 ==========
-	Service string `json:"service"`         // 翻译平台 (deeplx/google/baidu/openai)
-	Model   string `json:"model,omitempty"` // 使用的模型 (可选，如 gpt-4)
-
-	// ========== 缓存元信息 ==========
-	CachedAt int64 `json:"cached_at"` // 写入时间戳 (Unix 毫秒)
-	Version  int   `json:"version"`   // 缓存格式版本
-}
-
-// CacheFormatVersion 当前缓存格式版本
-// 升级缓存格式时递增此值
-const CacheFormatVersion = 1

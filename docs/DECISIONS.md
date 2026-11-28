@@ -2,6 +2,52 @@
 
 Add new records at the top. Keep old records and mark replaced decisions as `Superseded`.
 
+## ADR-007: Merge Baidu Sentence Splits Only Within One Submitted Node
+
+- Date: 2026-11-28 (recorded; evidence from 2026-11-13)
+- Status: Accepted; documents an existing rule. ADR-006 governs its current placement.
+
+### Context
+
+The original LLM replay used 78 one-node batches and rejected every count mismatch. `1.json` passed 29/29, `2.json` passed 32/32, and `3.json` passed 7/17. In `3.json`, batch 2 returned three segments for one submitted node; batches 1, 6, 7, 8, 11, 13, 14, 15 and 16 each returned two. The endpoint retained count errors, not the rejected translations, so those records alone cannot establish translation quality or justify accepting every mismatch.
+
+A direct LLM sample of `3.json#2`, preserving cleaning, languages and reference, returned HTTP 200 in 1,721.936 ms with three upstream segments. Concatenating their `src` values in order exactly reproduced submitted `q`; manual inspection found normal sentence splitting rather than repetition or added commentary. This supports handling a known one-node split, not arbitrary multi-node recovery.
+
+### Decision
+
+For exactly one submitted node, merge multiple nonempty upstream translations in order with newlines before caching or recording probe success. For multiple nodes, retain exact-count and nonempty validation; two input nodes producing three segments still fail. Do not infer translated boundaries or split failed batches into single-node retries.
+
+### Rationale And Alternatives
+
+One submitted node has an unambiguous output owner even when the upstream splits sentences. Rejecting all such splits wastes usable results and may trigger unnecessary fallback. Extending the merge to multiple nodes would hide lost boundaries; retrying each node would add calls, latency and quota consumption. Neither alternative is needed for the one-node case.
+
+### Compatibility History
+
+The initial rule covered single-node batch requests and the then-existing Google-compatible single route; the cache wrapper also normalized single results. ADR-006 subsequently consolidated normalization in the Baidu provider and restricted Google encoding to the HTTP boundary. KISS now uses `/translate/batch`; IDEA uses `/idea/v1/translate`. Both reach the same neutral batch chain, so route-specific sentence merging is unnecessary.
+
+### Consequences And Evidence
+
+The historical 68/78 (87.18%) LLM pass rate belongs to the pre-normalization rule. The focused sample and offline replay do not replace a complete corpus rerun. Accepted endpoint counts describe normalized results, not raw upstream sentence counts, and cannot prove semantics or detect all reorderings.
+
+Local evidence remains under `reports/baidu-text/20261113-llm-single-node/`: `single_node_review.md` explains the sample, `raw_sample.json` holds the sanitized request and upstream response, and `replay_result.json` holds offline checks. Reports are private local artifacts, excluded from Git. Current implementation: [Baidu batch normalization](../internal/provider/baidu/baidu_batch.go); regression coverage: [batch tests](../internal/provider/baidu/batch_test.go). Measurement methodology and contextual baseline: [evaluation guide](BAIDU_TEXT_EVALUATION.md).
+
+## ADR-006: Require Neutral Batches and Keep Vendor Policy in Provider Packages
+
+- Date: 2026-11-28
+- Status: Accepted
+
+### Context
+
+Both KISS and IDEA already use neutral batches. DeepLX is no longer needed; the legacy Google-shaped single interface forces unused conversions, sequential orchestration and parallel cache formats.
+
+### Decision
+
+Require `TranslateBatch`, `GetName` and `IsAvailable` on the common service. Represent single input as a one-element batch. Remove DeepLX, unused provider placeholders, Google `translation.Response`, generic single/sequential fallbacks and flattened single caching. Keep optional deterministic preparation and common count/nonempty validation. Providers own aggregation, upstream requests and normalization; Baidu's one-node sentence merge is private to its package.
+
+### Consequences
+
+KISS and IDEA keep their routes/formats; only IDEA's HTTP output emits Google v1 fields. New providers must return complete ordered neutral batches and implement any upstream sequencing internally. Existing batch-v2 Redis data remains valid; legacy entries are unused and expire normally. Baidu's tier order, quota/probe state and bounded asynchronous cache-flight lifecycle remain unchanged. Runtime configuration accepts only baidu/baidu_llm and no longer reads generic DeepLX settings or environment aliases.
+
 ## ADR-005: Share Neutral Process Metrics Without Business Dependencies
 
 - Date: 2026-11-26

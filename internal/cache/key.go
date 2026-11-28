@@ -21,7 +21,7 @@ func NewKeyGenerator() *KeyGenerator {
 }
 
 // Generate 生成缓存键
-// service: 服务提供商标识 (如 deeplx, google, baidu)
+// service: 服务提供商标识 (如 batch-v2-baidu, batch-v2-baidullm)
 // text: 待翻译文本
 // sourceLang: 源语言代码
 // targetLang: 目标语言代码

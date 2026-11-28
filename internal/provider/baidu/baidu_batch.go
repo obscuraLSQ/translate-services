@@ -12,11 +12,15 @@ import (
 )
 
 var (
-	_ translation.BatchTranslationService = (*BaiduTranslator)(nil)
-	_ translation.BatchTranslationService = (*BaiduLLMTranslator)(nil)
-	_ translation.TextTranslationService  = (*BaiduTranslator)(nil)
-	_ translation.TextTranslationService  = (*BaiduLLMTranslator)(nil)
+	_ translation.TranslationService = (*BaiduTranslator)(nil)
+	_ translation.TranslationService = (*BaiduLLMTranslator)(nil)
 )
+
+// textTranslationService is an internal Baidu capability for sending a prepared q.
+// Common orchestration only sees the mandatory batch contract.
+type textTranslationService interface {
+	TranslateText(context.Context, string, string, string, string) (*translation.BatchResult, error)
+}
 
 func (b *BaiduTranslator) TranslateBatch(ctx context.Context, texts []string, sl, tl, model string) (*translation.BatchResult, error) {
 	return translateBaiduBatch(ctx, b, texts, sl, tl, model)
@@ -55,7 +59,7 @@ func prepareBaiduBatch(texts []string) ([]string, error) {
 }
 
 // translateBaiduBatch 保留百度的换行聚合；失败整批返回，不再拆成单条重试。
-func translateBaiduBatch(ctx context.Context, service translation.TextTranslationService, texts []string, sl, tl, model string) (*translation.BatchResult, error) {
+func translateBaiduBatch(ctx context.Context, service textTranslationService, texts []string, sl, tl, model string) (*translation.BatchResult, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -72,7 +76,7 @@ func translateBaiduBatch(ctx context.Context, service translation.TextTranslatio
 		return nil, fmt.Errorf("%w: %w", translation.ErrBatchResult, err)
 	}
 	if err == nil && len(texts) == 1 {
-		response, err = translation.NormalizeTextResult(response, texts[0])
+		response, err = normalizeTextResult(response, texts[0])
 	}
 	if err == nil {
 		err = translation.ValidateBatchResult(response, len(texts))
@@ -84,4 +88,23 @@ func translateBaiduBatch(ctx context.Context, service translation.TextTranslatio
 		return nil, err
 	}
 	return response, nil
+}
+
+// normalizeTextResult joins upstream sentence splits for exactly one input node.
+// Multi-node batches must retain their original structured boundaries.
+func normalizeTextResult(result *translation.BatchResult, original string) (*translation.BatchResult, error) {
+	if result == nil || len(result.Segments) <= 1 {
+		return result, nil
+	}
+	if err := translation.ValidateBatchResult(result, len(result.Segments)); err != nil {
+		return nil, err
+	}
+	parts := make([]string, len(result.Segments))
+	for i, segment := range result.Segments {
+		parts[i] = segment.Text
+	}
+	return &translation.BatchResult{
+		SourceLang: result.SourceLang,
+		Segments:   []translation.Segment{{Original: original, Text: strings.Join(parts, "\n")}},
+	}, nil
 }

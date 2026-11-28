@@ -23,11 +23,12 @@ func TestServerRequiresAssembledTranslationService(t *testing.T) {
 
 func TestApplicationServiceSupportsBothHTTPProtocols(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"data":"translated","source_lang":"EN"}`))
+		_, _ = w.Write([]byte(`{"from":"en","to":"zh","trans_result":[{"src":"one","dst":"translated"},{"src":"two","dst":"translated"}]}`))
 	}))
 	defer upstream.Close()
 	cfg := &config.Config{Translation: config.TranslationConfig{
-		ServiceType: "deeplx", APIKey: "sk-local-test", BaseURL: upstream.URL,
+		ServiceType: "baidu_llm",
+		BaiduLLM:    config.BaiduLLMConfig{AppID: "app", APIKey: "key", BaseURL: upstream.URL, ModelType: "nmt"},
 	}}
 	services, err := app.New(cfg, nil)
 	if err != nil {

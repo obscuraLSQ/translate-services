@@ -52,13 +52,9 @@ func TestBaiduSourceLanguageFallbackRequests(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				response, err := service.Translate(context.Background(), "5 Common Misconceptions About Día de los Muertos", source.input, "zh-CN", []string{"t"})
-				if err != nil || response == nil || response.Src != "en" || calls != 1 {
+				response, err := service.TranslateBatch(context.Background(), []string{"5 Common Misconceptions About Día de los Muertos"}, source.input, "zh-CN", "")
+				if err != nil || response == nil || response.SourceLang != "en" || calls != 1 {
 					t.Fatalf("response=%v err=%v calls=%d", response, err, calls)
-				}
-				variants := service.(translation.CacheKeyVariantProvider).CacheKeyVariants("hello", source.input, "zh-CN", "")
-				if variants[0].SourceLang != source.want {
-					t.Fatalf("cache source=%q want=%q", variants[0].SourceLang, source.want)
 				}
 			})
 		}

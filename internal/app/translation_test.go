@@ -50,10 +50,7 @@ type quotaTextProvider struct {
 	calls int
 }
 
-func (p *quotaTextProvider) Translate(ctx context.Context, q, sl, tl string, dt []string) (*translation.Response, error) {
-	return p.TranslateWithModel(ctx, q, sl, tl, dt, "")
-}
-func (p *quotaTextProvider) TranslateWithModel(context.Context, string, string, string, []string, string) (*translation.Response, error) {
+func (p *quotaTextProvider) TranslateBatch(_ context.Context, texts []string, _ string, _ string, _ string) (*translation.BatchResult, error) {
 	p.calls++
 	return nil, &baidu.BaiduAPIError{Code: baidu.BaiduCodeQuotaExhausted, Message: "text quota"}
 }
@@ -125,8 +122,8 @@ func TestBaiduFallbackChainUsesNMTThenLLMAndModelSpecificCache(t *testing.T) {
 	}
 	translate := func() {
 		t.Helper()
-		response, err := chain.TranslateWithModel(context.Background(), "hello", "en", "zh", nil, "request-model")
-		if err != nil || response == nil || response.Sentences[0].Trans != "llm result" {
+		response, err := chain.TranslateBatch(context.Background(), []string{"hello"}, "en", "zh", "request-model")
+		if err != nil || response == nil || response.Segments[0].Text != "llm result" {
 			t.Fatalf("response=%v err=%v", response, err)
 		}
 	}
@@ -147,8 +144,8 @@ func TestBaiduFallbackChainUsesNMTThenLLMAndModelSpecificCache(t *testing.T) {
 		t.Fatal("LLM result was not cached")
 	}
 	keys := cache.NewKeyGenerator()
-	llmKey := keys.Generate("BaiduLLM", "hello", "en", "zh", "llm")
-	nmtKey := keys.Generate("BaiduLLM", "hello", "en", "zh", "nmt")
+	llmKey := keys.Generate("batch-v2-BaiduLLM", `["hello"]`, "en", "zh", "llm")
+	nmtKey := keys.Generate("batch-v2-BaiduLLM", `["hello"]`, "en", "zh", "nmt")
 	if value, _ := store.Get(context.Background(), llmKey); value == nil {
 		t.Fatal("missing llm cache entry")
 	}

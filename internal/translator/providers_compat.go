@@ -1,10 +1,7 @@
 package translator
 
 import (
-	"net/http"
-
 	"github.com/obscuraLSQ/translate-services/internal/provider/baidu"
-	"github.com/obscuraLSQ/translate-services/internal/provider/deeplx"
 	"github.com/obscuraLSQ/translate-services/internal/translation"
 )
 
@@ -36,41 +33,3 @@ func NewBaiduNMTFallbackService(nmt, probe, llm translation.TranslationService) 
 }
 
 func IsBaiduQuotaExhausted(err error) bool { return baidu.IsBaiduQuotaExhausted(err) }
-
-type DeepLXTranslator = deeplx.DeepLXTranslator
-type GoogleTranslator = deeplx.GoogleTranslator
-type TranslationRequest = deeplx.TranslationRequest
-type TranslationResponse = deeplx.TranslationResponse
-type TranslationResult = deeplx.TranslationResult
-type Translator = deeplx.Translator
-
-func NewTranslator(apiKey string) (*DeepLXTranslator, error) {
-	return deeplx.NewTranslator(apiKey)
-}
-
-func NewTranslatorWithConfig(config *TranslationServiceConfig) (*DeepLXTranslator, error) {
-	return deeplx.NewTranslatorWithConfig(deepLXConfig(config))
-}
-
-func NewTranslatorWithClient(apiKey string, client *http.Client) (*DeepLXTranslator, error) {
-	return deeplx.NewTranslatorWithClient(apiKey, client)
-}
-
-func NewGoogleTranslator(apiKey string) (*GoogleTranslator, error) {
-	return deeplx.NewGoogleTranslator(apiKey)
-}
-
-func NewGoogleTranslatorWithConfig(config *TranslationServiceConfig) (*GoogleTranslator, error) {
-	return deeplx.NewGoogleTranslatorWithConfig(deepLXConfig(config))
-}
-
-func NewGoogleTranslatorWithClient(apiKey string, client interface{}) (*GoogleTranslator, error) {
-	return deeplx.NewGoogleTranslatorWithClient(apiKey, client)
-}
-
-func deepLXConfig(config *TranslationServiceConfig) *deeplx.Config {
-	if config == nil {
-		return nil
-	}
-	return &deeplx.Config{APIKey: config.APIKey, BaseURL: config.BaseURL, Timeout: config.Timeout}
-}

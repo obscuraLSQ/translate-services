@@ -16,6 +16,12 @@ func (c *CachedTranslationService) PrepareBatch(texts []string) ([]string, error
 
 // TranslateBatch 使用独立命名空间保存完整分段，避免单条缓存扁平化结果。
 func (c *CachedTranslationService) TranslateBatch(ctx context.Context, texts []string, sl, tl, model string) (*translation.BatchResult, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := translation.ValidateBatchInput(ctx, texts); err != nil {
+		return nil, err
+	}
 	if !c.enabled || c.cache == nil {
 		return translationservice.TranslateBatch(ctx, c.service, texts, sl, tl, model)
 	}

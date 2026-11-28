@@ -2,8 +2,6 @@ package cache
 
 import (
 	"context"
-	"encoding/json"
-	"strings"
 	"sync"
 	"time"
 
@@ -36,7 +34,6 @@ type CachedTranslationService struct {
 	writeTimeout time.Duration                  // 缓存写入超时时间
 	logger       *zerolog.Logger                // 日志器 (修复: 注入 Logger，保持一致性喵～)
 	flightMu     sync.Mutex
-	flights      map[string]*cacheFlight[translation.Response]
 	batchFlights map[string]*cacheFlight[translation.BatchResult]
 }
 
@@ -81,7 +78,6 @@ func NewCachedTranslationService(
 		ttl:          ttl,
 		enabled:      cfg.Enabled,
 		writeTimeout: writeTimeout,
-		flights:      make(map[string]*cacheFlight[translation.Response]),
 		batchFlights: make(map[string]*cacheFlight[translation.BatchResult]),
 	}
 
@@ -94,100 +90,6 @@ func NewCachedTranslationService(
 	return c
 }
 
-// Translate 实现 TranslationService 接口
-func (c *CachedTranslationService) Translate(
-	ctx context.Context,
-	q, sl, tl string,
-	dt []string,
-) (*translation.Response, error) {
-	return c.TranslateWithModel(ctx, q, sl, tl, dt, "")
-}
-
-// TranslateWithModel 实现 TranslationService 接口
-func (c *CachedTranslationService) TranslateWithModel(
-	ctx context.Context,
-	q, sl, tl string,
-	dt []string,
-	model string,
-) (*translation.Response, error) {
-	// 缓存未启用或缓存实例为空，直接调用底层服务
-	if !c.enabled || c.cache == nil {
-		return c.service.TranslateWithModel(ctx, q, sl, tl, dt, model)
-	}
-	// 精确请求身份包括 dt 与原始文本，避免合并不同响应形状或原文的调用。
-	identity, _ := json.Marshal([]any{"single", q, sl, tl, model, dt})
-	return c.withCacheFlight(ctx, string(identity), model, func() (*translation.Response, func(), error) {
-		return c.translateSingleCached(ctx, q, sl, tl, dt, model)
-	})
-}
-
-func (c *CachedTranslationService) translateSingleCached(ctx context.Context, q, sl, tl string, dt []string, model string) (*translation.Response, func(), error) {
-	// 生成缓存键；provider 可提供清洗文本和跨语言别名。
-	serviceName := c.service.GetName()
-	variants := c.cacheKeyVariants(q, sl, tl, model, nil)
-
-	// 尝试从缓存获取
-	for _, variant := range variants {
-		key := c.keyGenerator.Generate(serviceName, variant.Text, variant.SourceLang, variant.TargetLang, variant.Model)
-		if cached, err := c.getFromCache(ctx, key); err == nil && cached != nil {
-			c.cacheResult(ctx, true, "single", model)
-			resp := c.buildResponseFromCache(cached)
-			if normalizer, ok := c.service.(translation.SingleResponseNormalizer); ok {
-				resp, err = normalizer.NormalizeSingleResponse(resp, q)
-				if err != nil {
-					return nil, nil, err
-				}
-			}
-			return resp, nil, nil
-		}
-	}
-	c.cacheResult(ctx, false, "single", model)
-
-	resp, err := c.service.TranslateWithModel(ctx, q, sl, tl, dt, model)
-	if err != nil {
-		return nil, nil, err
-	}
-	if normalizer, ok := c.service.(translation.SingleResponseNormalizer); ok {
-		resp, err = normalizer.NormalizeSingleResponse(resp, q)
-		if err != nil {
-			return nil, nil, err
-		}
-	}
-
-	return resp, func() {
-		c.saveToCacheWithTimeout(ctx, serviceName, q, sl, tl, model, resp)
-	}, nil
-}
-
-func (c *CachedTranslationService) cacheKeyVariants(q, sl, tl, model string, resp *translation.Response) []translation.CacheKeyVariant {
-	if provider, ok := c.service.(translation.CacheKeyVariantProvider); ok {
-		variants := provider.CacheKeyVariants(q, sl, tl, model)
-		if resp != nil && resp.Src != "" {
-			for _, variant := range variants {
-				variants = append(variants, translation.CacheKeyVariant{Text: variant.Text, SourceLang: resp.Src, TargetLang: variant.TargetLang, Model: variant.Model})
-				break
-			}
-		}
-		return c.uniqueCacheKeyVariants(variants)
-	}
-	return []translation.CacheKeyVariant{{Text: q, SourceLang: sl, TargetLang: tl, Model: model}}
-}
-
-func (c *CachedTranslationService) uniqueCacheKeyVariants(variants []translation.CacheKeyVariant) []translation.CacheKeyVariant {
-	unique := make([]translation.CacheKeyVariant, 0, len(variants))
-	seen := make(map[string]struct{}, len(variants))
-	for _, variant := range variants {
-		key := c.keyGenerator.Generate("variant", variant.Text, variant.SourceLang, variant.TargetLang, variant.Model)
-		if _, exists := seen[key]; exists {
-			continue
-		}
-		seen[key] = struct{}{}
-		unique = append(unique, variant)
-	}
-	return unique
-}
-
-// GetName 返回服务名称
 func (c *CachedTranslationService) GetName() string {
 	return "cached-" + c.service.GetName()
 }
@@ -196,194 +98,10 @@ func (c *CachedTranslationService) MetricsService(model string) string {
 	return metrics.ServiceName(c.service, model)
 }
 
-// NormalizeSingleResponse 保持缓存包装器与底层 provider 的单条归一化能力一致。
-func (c *CachedTranslationService) NormalizeSingleResponse(response *translation.Response, original string) (*translation.Response, error) {
-	if normalizer, ok := c.service.(translation.SingleResponseNormalizer); ok {
-		return normalizer.NormalizeSingleResponse(response, original)
-	}
-	return response, nil
-}
-
-// IsAvailable 检查服务是否可用
 func (c *CachedTranslationService) IsAvailable() bool {
 	return c.service.IsAvailable()
 }
 
-// getFromCache 从缓存获取翻译结果
-func (c *CachedTranslationService) getFromCache(ctx context.Context, key string) (*CachedTranslation, error) {
-	data, err := c.cache.Get(ctx, key)
-	if err != nil {
-		logging.ErrorFields(logging.FromContext(ctx, c.logger).Warn(), err).Msg("cache get failed")
-		return nil, err
-	}
-	if data == nil {
-		return nil, nil // 缓存未命中
-	}
-
-	var cached CachedTranslation
-	if err := json.Unmarshal(data, &cached); err != nil {
-		logging.ErrorFields(logging.FromContext(ctx, c.logger).Warn(), err).Msg("cache unmarshal failed, ignoring corrupted data")
-		return nil, err
-	}
-
-	// 检查缓存版本兼容性
-	if cached.Version != CacheFormatVersion {
-		logging.FromContext(ctx, c.logger).Debug().
-			Int("cached_version", cached.Version).
-			Int("current_version", CacheFormatVersion).
-			Msg("cache version mismatch, ignoring old data")
-		return nil, nil
-	}
-
-	return &cached, nil
-}
-
-// saveToCacheWithTimeout 带超时控制的缓存保存 (修复: 添加超时控制喵～)
-func (c *CachedTranslationService) saveToCacheWithTimeout(
-	parent context.Context,
-	serviceName, originalText, sourceLang, targetLang, model string,
-	resp *translation.Response,
-) {
-	// 创建带超时的 context
-	ctx, cancel := context.WithTimeout(logging.FromContext(parent, c.logger).WithContext(context.Background()), c.writeTimeout)
-	defer cancel()
-
-	for _, variant := range c.cacheKeyVariants(originalText, sourceLang, targetLang, model, resp) {
-		key := c.keyGenerator.Generate(serviceName, variant.Text, variant.SourceLang, variant.TargetLang, variant.Model)
-		c.saveToCache(ctx, key, originalText, sourceLang, targetLang, model, resp)
-		logging.FromContext(ctx, c.logger).Debug().
-			Str("cache_event", "write").
-			Str("source_lang", logging.Label(variant.SourceLang)).
-			Str("target_lang", logging.Label(variant.TargetLang)).
-			Str("variant", cacheVariantName(variant, sourceLang, resp)).
-			Msg("redis cache write scheduled")
-	}
-}
-
-func cacheVariantName(variant translation.CacheKeyVariant, requestedSource string, response *translation.Response) string {
-	source := strings.ToLower(strings.TrimSpace(variant.SourceLang))
-	requested := strings.ToLower(strings.TrimSpace(requestedSource))
-	if response != nil && strings.EqualFold(source, strings.TrimSpace(response.Src)) {
-		return "detected"
-	}
-	if source == requested {
-		return "origin"
-	}
-	if source == "auto" {
-		return "cross"
-	}
-	return "alias"
-}
-
-// saveToCache 保存翻译结果到缓存
-func (c *CachedTranslationService) saveToCache(
-	ctx context.Context,
-	key, originalText, sourceLang, targetLang, model string,
-	resp *translation.Response,
-) {
-	cached := c.buildCachedTranslation(originalText, sourceLang, targetLang, model, resp)
-
-	data, err := json.Marshal(cached)
-	if err != nil {
-		logging.ErrorFields(logging.FromContext(ctx, c.logger).Warn(), err).Msg("cache marshal failed")
-		return
-	}
-
-	if err := c.cache.Set(ctx, key, data, c.ttl); err != nil {
-		// 检查是否为超时错误
-		if ctx.Err() == context.DeadlineExceeded {
-			logging.FromContext(ctx, c.logger).Warn().Dur("timeout", c.writeTimeout).Msg("cache write timeout")
-		} else {
-			logging.ErrorFields(logging.FromContext(ctx, c.logger).Warn(), err).Msg("cache set failed")
-		}
-		return
-	}
-
-	logging.FromContext(ctx, c.logger).Debug().
-		Str("provider", logging.Label(c.service.GetName())).
-		Dur("ttl", c.ttl).
-		Msg("cache saved")
-}
-
-// buildCachedTranslation 从 Response 构建缓存结构
-func (c *CachedTranslationService) buildCachedTranslation(
-	originalText, sourceLang, targetLang, model string,
-	resp *translation.Response,
-) *CachedTranslation {
-	cached := &CachedTranslation{
-		OriginalText: originalText,
-		SourceLang:   resp.Src, // 使用实际检测的源语言
-		TargetLang:   targetLang,
-		Service:      c.service.GetName(),
-		Model:        model,
-		CachedAt:     time.Now().UnixMilli(),
-		Version:      CacheFormatVersion,
-	}
-
-	// 如果 Src 为空，使用请求的源语言
-	if cached.SourceLang == "" {
-		cached.SourceLang = sourceLang
-	}
-
-	// 提取主翻译结果
-	if len(resp.Sentences) > 0 {
-		var translatedText string
-		for _, sentence := range resp.Sentences {
-			translatedText += sentence.Trans
-		}
-		cached.TranslatedText = translatedText
-	}
-
-	// 提取备选翻译
-	if len(resp.AlternativeTranslations) > 0 {
-		alternatives := make([]string, 0)
-		for _, alt := range resp.AlternativeTranslations {
-			for _, a := range alt.Alternative {
-				if a.WordPostproc != "" && a.WordPostproc != cached.TranslatedText {
-					alternatives = append(alternatives, a.WordPostproc)
-				}
-			}
-		}
-		if len(alternatives) > 0 {
-			cached.Alternatives = alternatives
-		}
-	}
-
-	return cached
-}
-
-// buildResponseFromCache 从缓存构建 Response
-func (c *CachedTranslationService) buildResponseFromCache(cached *CachedTranslation) *translation.Response {
-	resp := &translation.Response{
-		Src: cached.SourceLang,
-		Sentences: []translation.Sentence{
-			{
-				Orig:  cached.OriginalText,
-				Trans: cached.TranslatedText,
-			},
-		},
-	}
-
-	// 如果有备选翻译，构建 AlternativeTranslations
-	if len(cached.Alternatives) > 0 {
-		alternatives := make([]translation.Alternative, 0, len(cached.Alternatives))
-		for _, alt := range cached.Alternatives {
-			alternatives = append(alternatives, translation.Alternative{
-				WordPostproc: alt,
-			})
-		}
-		resp.AlternativeTranslations = []translation.AlternativeTranslation{
-			{
-				SrcPhrase:   cached.OriginalText,
-				Alternative: alternatives,
-			},
-		}
-	}
-
-	return resp
-}
-
-// Close 关闭缓存连接
 func (c *CachedTranslationService) Close() error {
 	if c.cache != nil {
 		return c.cache.Close()
@@ -391,7 +109,6 @@ func (c *CachedTranslationService) Close() error {
 	return nil
 }
 
-// cacheResult reports no text-derived key, input or output.
 func (c *CachedTranslationService) cacheResult(ctx context.Context, hit bool, mode, model string) {
 	metrics.ObserveCache(c.MetricsService(model), mode, hit)
 	logging.FromContext(ctx, c.logger).Info().Str("provider", logging.Label(c.service.GetName())).

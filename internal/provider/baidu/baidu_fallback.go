@@ -55,28 +55,14 @@ func NewBaiduNMTFallbackService(nmt, nmtProbe, llm translation.TranslationServic
 	return newBaiduFallbackService(nmt, nmtProbe, llm, "nmt", "llm")
 }
 
-func (b *BaiduFallbackService) Translate(ctx context.Context, q, sl, tl string, dt []string) (*translation.Response, error) {
-	return b.TranslateWithModel(ctx, q, sl, tl, dt, "")
-}
-
-func (b *BaiduFallbackService) TranslateWithModel(ctx context.Context, q, sl, tl string, dt []string, model string) (response *translation.Response, err error) {
-	return translateWithFallback(b, ctx, model, func(service translation.TranslationService, selectedModel string) (*translation.Response, error) {
-		return service.TranslateWithModel(ctx, q, sl, tl, dt, selectedModel)
-	})
-}
-
 func (b *BaiduFallbackService) TranslateBatch(ctx context.Context, texts []string, sl, tl, model string) (*translation.BatchResult, error) {
 	return translateWithFallback(b, ctx, model, func(service translation.TranslationService, selectedModel string) (*translation.BatchResult, error) {
 		return translationservice.TranslateBatch(ctx, service, texts, sl, tl, selectedModel)
 	})
 }
 
-func (*BaiduFallbackService) NormalizeSingleResponse(response *translation.Response, original string) (*translation.Response, error) {
-	return translation.NormalizeSingleResponse(response, original)
-}
-
 // call 在更新探测状态之前完成当前请求的结果校验。
-func translateWithFallback[T any](b *BaiduFallbackService, ctx context.Context, model string, call func(translation.TranslationService, string) (*T, error)) (response *T, err error) {
+func translateWithFallback(b *BaiduFallbackService, ctx context.Context, model string, call func(translation.TranslationService, string) (*translation.BatchResult, error)) (response *translation.BatchResult, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			response = nil

@@ -16,22 +16,22 @@ type fixedModelTestProvider struct {
 	model string
 }
 
-func (p *fixedModelTestProvider) TranslateWithModel(ctx context.Context, q, sl, tl string, dt []string, model string) (*translation.Response, error) {
+func (p *fixedModelTestProvider) TranslateBatch(ctx context.Context, texts []string, sl string, tl string, model string) (*translation.BatchResult, error) {
 	p.t.Helper()
 	if model != p.model {
 		p.t.Errorf("model = %q, want %q", model, p.model)
 	}
-	return p.fallbackTestProvider.TranslateWithModel(ctx, q, sl, tl, dt, model)
+	return p.fallbackTestProvider.TranslateBatch(ctx, texts, sl, tl, model)
 }
 
 func TestBaiduThreeTierFallbackProbesEachMachineTierMonthly(t *testing.T) {
 	zone := time.FixedZone("Asia/Shanghai", 8*60*60)
 	now := time.Date(2026, time.November, 30, 23, 59, 0, 0, zone)
-	quota := func() (*translation.Response, error) {
+	quota := func() (*translation.BatchResult, error) {
 		return nil, &BaiduAPIError{Code: BaiduCodeQuotaExhausted, Message: "quota"}
 	}
-	success := func(text string) func() (*translation.Response, error) {
-		return func() (*translation.Response, error) { return fallbackResponse(text), nil }
+	success := func(text string) func() (*translation.BatchResult, error) {
+		return func() (*translation.BatchResult, error) { return fallbackResponse(text), nil }
 	}
 	text := &fallbackTestProvider{fn: quota}
 	textProbe := &fallbackTestProvider{fn: quota}
@@ -51,8 +51,8 @@ func TestBaiduThreeTierFallbackProbesEachMachineTierMonthly(t *testing.T) {
 	translate := func(want string) {
 		t.Helper()
 		// A request model must not override the fixed nmt -> llm order.
-		response, err := chain.TranslateWithModel(context.Background(), "hello", "en", "zh", nil, "request-model")
-		if err != nil || response == nil || response.Sentences[0].Trans != want {
+		response, err := chain.TranslateBatch(context.Background(), []string{"hello"}, "en", "zh", "request-model")
+		if err != nil || response == nil || response.Segments[0].Text != want {
 			t.Fatalf("response=%v err=%v, want %q", response, err, want)
 		}
 	}
@@ -97,9 +97,9 @@ func TestBaiduNMTFallbackOnlyTripsOnQuotaAndKeepsLLMErrors(t *testing.T) {
 			if quotaError {
 				nmtErr = &BaiduAPIError{Code: BaiduCodeQuotaExhausted, Message: "nmt quota"}
 			}
-			nmt := &fixedModelTestProvider{&fallbackTestProvider{fn: func() (*translation.Response, error) { return nil, nmtErr }}, t, "nmt"}
+			nmt := &fixedModelTestProvider{&fallbackTestProvider{fn: func() (*translation.BatchResult, error) { return nil, nmtErr }}, t, "nmt"}
 			llmErr := &BaiduAPIError{Code: BaiduCodeQuotaExhausted, Message: "llm quota"}
-			llm := &fixedModelTestProvider{&fallbackTestProvider{fn: func() (*translation.Response, error) { return nil, llmErr }}, t, "llm"}
+			llm := &fixedModelTestProvider{&fallbackTestProvider{fn: func() (*translation.BatchResult, error) { return nil, llmErr }}, t, "llm"}
 			service, err := NewBaiduNMTFallbackService(nmt, nmt, llm)
 			if err != nil {
 				t.Fatal(err)
@@ -126,15 +126,15 @@ func TestBaiduNMTFallbackOnlyTripsOnQuotaAndKeepsLLMErrors(t *testing.T) {
 }
 
 func TestBaiduThreeTierFallbackUsesLLMForTransientNMTErrors(t *testing.T) {
-	quota := func() (*translation.Response, error) {
+	quota := func() (*translation.BatchResult, error) {
 		return nil, &BaiduAPIError{Code: BaiduCodeQuotaExhausted, Message: "text quota"}
 	}
-	nmtTransient := func() (*translation.Response, error) {
+	nmtTransient := func() (*translation.BatchResult, error) {
 		return nil, &net.OpError{Op: "read", Net: "tcp", Err: errors.New("connection reset")}
 	}
 	text := &fallbackTestProvider{fn: quota}
 	nmt := &fixedModelTestProvider{&fallbackTestProvider{fn: nmtTransient}, t, "nmt"}
-	llm := &fixedModelTestProvider{&fallbackTestProvider{fn: func() (*translation.Response, error) {
+	llm := &fixedModelTestProvider{&fallbackTestProvider{fn: func() (*translation.BatchResult, error) {
 		return fallbackResponse("llm"), nil
 	}}, t, "llm"}
 	nmtTier, err := NewBaiduNMTFallbackService(nmt, nmt, llm)
@@ -147,7 +147,7 @@ func TestBaiduThreeTierFallbackUsesLLMForTransientNMTErrors(t *testing.T) {
 	}
 	for range 2 {
 		response, err := translateFallback(t, chain)
-		if err != nil || response.Sentences[0].Trans != "llm" {
+		if err != nil || response.Segments[0].Text != "llm" {
 			t.Fatalf("response=%v err=%v", response, err)
 		}
 	}

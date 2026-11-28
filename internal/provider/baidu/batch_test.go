@@ -14,10 +14,10 @@ import (
 	"github.com/obscuraLSQ/translate-services/internal/translation"
 )
 
-func batchResponse(texts ...string) *translation.Response {
-	response := &translation.Response{Src: "en"}
+func batchResponse(texts ...string) *translation.BatchResult {
+	response := &translation.BatchResult{SourceLang: "en"}
 	for _, text := range texts {
-		response.Sentences = append(response.Sentences, translation.Sentence{Trans: text})
+		response.Segments = append(response.Segments, translation.Segment{Text: text})
 	}
 	return response
 }
@@ -31,7 +31,7 @@ func TestBatchSingleNodeJoinsOnlyNonemptyTranslations(t *testing.T) {
 	for _, test := range []struct {
 		name   string
 		texts  []string
-		result *translation.Response
+		result *translation.BatchResult
 		want   string
 		fail   bool
 	}{
@@ -47,9 +47,9 @@ func TestBatchSingleNodeJoinsOnlyNonemptyTranslations(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			originalCount := 0
 			if test.result != nil {
-				originalCount = len(test.result.Sentences)
+				originalCount = len(test.result.Segments)
 			}
-			p := &fallbackTestProvider{fn: func() (*translation.Response, error) { return test.result, nil }}
+			p := &fallbackTestProvider{fn: func() (*translation.BatchResult, error) { return test.result, nil }}
 			response, err := translationservice.TranslateBatch(context.Background(), p, test.texts, "en", "zh", "llm")
 			if test.fail {
 				if response != nil || !errors.Is(err, translation.ErrBatchResult) {
@@ -60,7 +60,7 @@ func TestBatchSingleNodeJoinsOnlyNonemptyTranslations(t *testing.T) {
 			if err != nil || len(response.Segments) != 1 || response.Segments[0].Text != test.want || response.SourceLang != "en" {
 				t.Fatalf("response=%v err=%v", response, err)
 			}
-			if originalCount > 1 && (response.Segments[0].Original != test.texts[0] || len(test.result.Sentences) != originalCount || test.result.Sentences[0].Trans == test.want) {
+			if originalCount > 1 && (response.Segments[0].Original != test.texts[0] || len(test.result.Segments) != originalCount || test.result.Segments[0].Text == test.want) {
 				t.Fatal("joined result must keep the input node and leave the provider response unchanged")
 			}
 			if p.callCount() != 1 {
@@ -72,11 +72,11 @@ func TestBatchSingleNodeJoinsOnlyNonemptyTranslations(t *testing.T) {
 
 func TestNormalizeSingleResponseKeepsOriginalResponseUnchanged(t *testing.T) {
 	response := batchResponse("第一", "第二")
-	joined, err := translation.NormalizeSingleResponse(response, "original")
-	if err != nil || len(joined.Sentences) != 1 || joined.Sentences[0].Orig != "original" || joined.Sentences[0].Trans != "第一\n第二" {
+	joined, err := normalizeTextResult(response, "original")
+	if err != nil || len(joined.Segments) != 1 || joined.Segments[0].Original != "original" || joined.Segments[0].Text != "第一\n第二" {
 		t.Fatalf("joined=%v err=%v", joined, err)
 	}
-	if len(response.Sentences) != 2 || response.Sentences[0].Trans != "第一" || response.Sentences[1].Trans != "第二" {
+	if len(response.Segments) != 2 || response.Segments[0].Text != "第一" || response.Segments[1].Text != "第二" {
 		t.Fatal("normalization mutated the provider response")
 	}
 }
@@ -87,11 +87,11 @@ func TestBatchSingleNodeMonthlyProbe(t *testing.T) {
 			t.Run(fmt.Sprintf("%s/empty=%t", tier, empty), func(t *testing.T) {
 				result := batchResponse("一", "二")
 				if empty {
-					result.Sentences[1].Trans = " "
+					result.Segments[1].Text = " "
 				}
-				primary := &fallbackTestProvider{fn: func() (*translation.Response, error) { return nil, errors.New("cached primary must not be used") }}
-				probe := &fallbackTestProvider{fn: func() (*translation.Response, error) { return result, nil }}
-				fallback := &fallbackTestProvider{fn: func() (*translation.Response, error) { return batchResponse("兜底"), nil }}
+				primary := &fallbackTestProvider{fn: func() (*translation.BatchResult, error) { return nil, errors.New("cached primary must not be used") }}
+				probe := &fallbackTestProvider{fn: func() (*translation.BatchResult, error) { return result, nil }}
+				fallback := &fallbackTestProvider{fn: func() (*translation.BatchResult, error) { return batchResponse("兜底"), nil }}
 				service, err := NewBaiduFallbackService(primary, probe, fallback)
 				if tier == "nmt" {
 					service, err = NewBaiduNMTFallbackService(primary, probe, fallback)
@@ -119,9 +119,9 @@ func TestBatchSingleNodeMonthlyProbe(t *testing.T) {
 }
 
 func TestBatchSingleNodeLLMFallbackJoinsWithoutRetry(t *testing.T) {
-	text := &fallbackTestProvider{fn: func() (*translation.Response, error) { return batchResponse(), nil }}
-	nmt := &fallbackTestProvider{fn: func() (*translation.Response, error) { return batchResponse(" "), nil }}
-	llm := &fallbackTestProvider{fn: func() (*translation.Response, error) { return batchResponse("一", "二"), nil }}
+	text := &fallbackTestProvider{fn: func() (*translation.BatchResult, error) { return batchResponse(), nil }}
+	nmt := &fallbackTestProvider{fn: func() (*translation.BatchResult, error) { return batchResponse(" "), nil }}
+	llm := &fallbackTestProvider{fn: func() (*translation.BatchResult, error) { return batchResponse("一", "二"), nil }}
 	nmtTier, err := NewBaiduNMTFallbackService(nmt, nmt, llm)
 	if err != nil {
 		t.Fatal(err)
@@ -142,21 +142,21 @@ func TestBatchSingleNodeLLMFallbackJoinsWithoutRetry(t *testing.T) {
 func TestBatchFallbackValidatesEveryTier(t *testing.T) {
 	for _, test := range []struct {
 		name    string
-		results []*translation.Response
+		results []*translation.BatchResult
 		calls   []int
 		want    string
 		fail    bool
 	}{
-		{"text_success", []*translation.Response{batchResponse("text1", "text2"), nil, nil}, []int{1, 0, 0}, "text1", false},
-		{"text_merged", []*translation.Response{batchResponse("merged"), batchResponse("nmt1", "nmt2"), nil}, []int{1, 1, 0}, "nmt1", false},
-		{"nmt_split", []*translation.Response{batchResponse("merged"), batchResponse("a", "b", "c"), batchResponse("llm1", "llm2")}, []int{1, 1, 1}, "llm1", false},
-		{"empty_translation", []*translation.Response{batchResponse("text1", " "), batchResponse("nmt1", "nmt2"), nil}, []int{1, 1, 0}, "nmt1", false},
-		{"all_invalid", []*translation.Response{nil, batchResponse("merged"), batchResponse("merged")}, []int{1, 1, 1}, "", true},
+		{"text_success", []*translation.BatchResult{batchResponse("text1", "text2"), nil, nil}, []int{1, 0, 0}, "text1", false},
+		{"text_merged", []*translation.BatchResult{batchResponse("merged"), batchResponse("nmt1", "nmt2"), nil}, []int{1, 1, 0}, "nmt1", false},
+		{"nmt_split", []*translation.BatchResult{batchResponse("merged"), batchResponse("a", "b", "c"), batchResponse("llm1", "llm2")}, []int{1, 1, 1}, "llm1", false},
+		{"empty_translation", []*translation.BatchResult{batchResponse("text1", " "), batchResponse("nmt1", "nmt2"), nil}, []int{1, 1, 0}, "nmt1", false},
+		{"all_invalid", []*translation.BatchResult{nil, batchResponse("merged"), batchResponse("merged")}, []int{1, 1, 1}, "", true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			providers := make([]*fallbackTestProvider, 3)
 			for i, result := range test.results {
-				providers[i] = &fallbackTestProvider{fn: func() (*translation.Response, error) { return result, nil }}
+				providers[i] = &fallbackTestProvider{fn: func() (*translation.BatchResult, error) { return result, nil }}
 			}
 			nmt, err := NewBaiduNMTFallbackService(providers[1], providers[1], providers[2])
 			if err != nil {
@@ -183,7 +183,7 @@ func TestBatchFallbackValidatesEveryTier(t *testing.T) {
 				t.Fatal("invalid segmentation must not exhaust quota")
 			}
 			// A later batch still starts at text; prior mismatches do not trip its circuit.
-			providers[0].fn = func() (*translation.Response, error) { return batchResponse("recovered1", "recovered2"), nil }
+			providers[0].fn = func() (*translation.BatchResult, error) { return batchResponse("recovered1", "recovered2"), nil }
 			response, err = translationservice.TranslateBatch(context.Background(), chain, []string{"one", "two"}, "en", "zh", "")
 			if err != nil || response.Segments[0].Text != "recovered1" {
 				t.Fatalf("response=%v err=%v", response, err)
@@ -196,7 +196,7 @@ func TestBatchMonthlyProbeOnlyClearsAfterFirstValidResult(t *testing.T) {
 	for _, tier := range []string{"text", "nmt"} {
 		for _, test := range []struct {
 			name   string
-			result *translation.Response
+			result *translation.BatchResult
 			clears bool
 		}{
 			{"matching", batchResponse("probe1", "probe2"), true},
@@ -207,14 +207,14 @@ func TestBatchMonthlyProbeOnlyClearsAfterFirstValidResult(t *testing.T) {
 		} {
 			t.Run(tier+"/"+test.name, func(t *testing.T) {
 				now := time.Date(2026, 11, 30, 23, 59, 0, 0, time.FixedZone("CST", 8*60*60))
-				cached := &fallbackTestProvider{fn: func() (*translation.Response, error) {
+				cached := &fallbackTestProvider{fn: func() (*translation.BatchResult, error) {
 					return nil, &BaiduAPIError{Code: BaiduCodeQuotaExhausted, Message: "quota"}
 				}}
-				probe := &fallbackTestProvider{fn: func() (*translation.Response, error) {
+				probe := &fallbackTestProvider{fn: func() (*translation.BatchResult, error) {
 					requireCircuitMetric(t, "quota_probe_in_progress", 1)
 					return test.result, nil
 				}}
-				fallback := &fallbackTestProvider{fn: func() (*translation.Response, error) { return batchResponse("fallback1", "fallback2"), nil }}
+				fallback := &fallbackTestProvider{fn: func() (*translation.BatchResult, error) { return batchResponse("fallback1", "fallback2"), nil }}
 				var service *BaiduFallbackService
 				var err error
 				if tier == "nmt" {
@@ -232,7 +232,7 @@ func TestBatchMonthlyProbeOnlyClearsAfterFirstValidResult(t *testing.T) {
 					t.Fatalf("expected quota circuit: %v", err)
 				}
 				requireCircuitMetric(t, "quota_circuit_open", 1)
-				cached.fn = func() (*translation.Response, error) { return batchResponse("cached1", "cached2"), nil }
+				cached.fn = func() (*translation.BatchResult, error) { return batchResponse("cached1", "cached2"), nil }
 				now = service.nextProbe
 				eligibleAt := service.nextProbe
 				response, err := translationservice.TranslateBatch(context.Background(), service, []string{"one", "two"}, "en", "zh", "")
@@ -266,8 +266,8 @@ func TestBatchMonthlyProbeOnlyClearsAfterFirstValidResult(t *testing.T) {
 
 func TestBatchFallbackKeepsPermanentErrors(t *testing.T) {
 	want := errors.New("invalid credentials")
-	primary := &fallbackTestProvider{fn: func() (*translation.Response, error) { return nil, want }}
-	next := &fallbackTestProvider{fn: func() (*translation.Response, error) { return batchResponse("a", "b"), nil }}
+	primary := &fallbackTestProvider{fn: func() (*translation.BatchResult, error) { return nil, want }}
+	next := &fallbackTestProvider{fn: func() (*translation.BatchResult, error) { return batchResponse("a", "b"), nil }}
 	service, err := NewBaiduFallbackService(primary, primary, next)
 	if err != nil {
 		t.Fatal(err)
@@ -343,11 +343,11 @@ func TestBaiduBatchHTTPCountFallback(t *testing.T) {
 }
 
 func TestBatchMismatchWithExhaustedNMTKeepsTextAvailable(t *testing.T) {
-	text := &fallbackTestProvider{fn: func() (*translation.Response, error) { return batchResponse("merged"), nil }}
-	nmt := &fallbackTestProvider{fn: func() (*translation.Response, error) {
+	text := &fallbackTestProvider{fn: func() (*translation.BatchResult, error) { return batchResponse("merged"), nil }}
+	nmt := &fallbackTestProvider{fn: func() (*translation.BatchResult, error) {
 		return nil, &BaiduAPIError{Code: BaiduCodeQuotaExhausted, Message: "quota"}
 	}}
-	llm := &fallbackTestProvider{fn: func() (*translation.Response, error) { return batchResponse("llm1", "llm2"), nil }}
+	llm := &fallbackTestProvider{fn: func() (*translation.BatchResult, error) { return batchResponse("llm1", "llm2"), nil }}
 	nmtTier, err := NewBaiduNMTFallbackService(nmt, nmt, llm)
 	if err != nil {
 		t.Fatal(err)
@@ -360,7 +360,7 @@ func TestBatchMismatchWithExhaustedNMTKeepsTextAvailable(t *testing.T) {
 	if err != nil || chain.exhausted || !nmtTier.exhausted {
 		t.Fatalf("err=%v text exhausted=%v nmt exhausted=%v", err, chain.exhausted, nmtTier.exhausted)
 	}
-	text.fn = func() (*translation.Response, error) { return batchResponse("text1", "text2"), nil }
+	text.fn = func() (*translation.BatchResult, error) { return batchResponse("text1", "text2"), nil }
 	response, err := translationservice.TranslateBatch(context.Background(), chain, []string{"one", "two"}, "en", "zh", "")
 	if err != nil || response.Segments[0].Text != "text1" || nmt.callCount() != 1 || llm.callCount() != 1 {
 		t.Fatalf("response=%v err=%v nmt calls=%d llm calls=%d", response, err, nmt.callCount(), llm.callCount())
@@ -381,7 +381,7 @@ func TestBatchInvalidBaiduPayloadFallsThrough(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			next := &fallbackTestProvider{fn: func() (*translation.Response, error) { return batchResponse("一", "二"), nil }}
+			next := &fallbackTestProvider{fn: func() (*translation.BatchResult, error) { return batchResponse("一", "二"), nil }}
 			service, err := NewBaiduFallbackService(text, text, next)
 			if err != nil {
 				t.Fatal(err)
@@ -390,23 +390,11 @@ func TestBatchInvalidBaiduPayloadFallsThrough(t *testing.T) {
 			if err != nil || response.Segments[0].Text != "一" || next.callCount() != 1 || service.exhausted {
 				t.Fatalf("response=%v err=%v fallback calls=%d exhausted=%v", response, err, next.callCount(), service.exhausted)
 			}
-			// The same invalid success payload remains a direct error for single calls.
-			_, err = service.Translate(context.Background(), "one", "en", "zh", nil)
-			if !errors.Is(err, errInvalidBaiduResult) || next.callCount() != 1 {
+			// One-node batches use the same provider validation and fallback policy.
+			_, err = service.TranslateBatch(context.Background(), []string{"one"}, "en", "zh", "")
+			if err != nil || next.callCount() != 2 {
 				t.Fatalf("single route changed: %v", err)
 			}
 		})
 	}
-}
-
-func (p *fallbackTestProvider) TranslateText(ctx context.Context, q, sl, tl, model string) (*translation.BatchResult, error) {
-	response, err := p.TranslateWithModel(ctx, q, sl, tl, []string{"t"}, model)
-	if response == nil {
-		return nil, err
-	}
-	result := &translation.BatchResult{SourceLang: response.Src}
-	for _, sentence := range response.Sentences {
-		result.Segments = append(result.Segments, translation.Segment{Original: sentence.Orig, Text: sentence.Trans})
-	}
-	return result, err
 }

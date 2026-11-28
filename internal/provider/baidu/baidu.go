@@ -15,7 +15,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/obscuraLSQ/translate-services/internal/httpclient"
-	"github.com/obscuraLSQ/translate-services/internal/langutil"
 	"github.com/obscuraLSQ/translate-services/internal/logging"
 	"github.com/obscuraLSQ/translate-services/internal/metrics"
 	"github.com/obscuraLSQ/translate-services/internal/translation"
@@ -57,7 +56,7 @@ type baiduErrorResponse struct {
 // baiduErrorCode 兼容百度接口将错误码返回为数字或数字字符串的情况。
 type baiduErrorCode int
 
-// 单条调用仍将无效结果作为错误返回；批量调用将其识别为无法回填的结果。
+// 原始响应无效时返回明确错误，由百度批量层转换为结果校验失败。
 var errInvalidBaiduResult = errors.New("invalid Baidu translation result")
 
 const (
@@ -122,20 +121,6 @@ func NewBaiduTranslator(config Config) (*BaiduTranslator, error) {
 		baseURL:      baseURL,
 		baiduRuntime: newBaiduRuntime(),
 	}, nil
-}
-
-// Translate 执行百度翻译，参数: 上下文、文本、源语言、目标语言、数据类型，返回: 翻译响应或错误
-func (b *BaiduTranslator) Translate(ctx context.Context, q, sl, tl string, dt []string) (*translation.Response, error) {
-	return b.TranslateWithModel(ctx, q, sl, tl, dt, "")
-}
-
-// TranslateWithModel 执行百度翻译，百度接口暂不使用模型参数。
-func (b *BaiduTranslator) TranslateWithModel(ctx context.Context, q, sl, tl string, dt []string, model string) (*translation.Response, error) {
-	result, err := b.TranslateText(ctx, q, sl, tl, model)
-	if err != nil {
-		return nil, err
-	}
-	return buildBaiduResponse(result, dt), nil
 }
 
 func (b *BaiduTranslator) TranslateText(ctx context.Context, q, sl, tl, _ string) (*translation.BatchResult, error) {
@@ -222,19 +207,6 @@ func buildBaiduResult(result *baiduSuccessResponse, requestedSource string) *tra
 	return response
 }
 
-// buildBaiduResponse is used only by the Google-compatible single-text API.
-func buildBaiduResponse(result *translation.BatchResult, dt []string) *translation.Response {
-	response := &translation.Response{Src: result.SourceLang, LDResult: &translation.LanguageDetectionResult{
-		Srclangs: []string{result.SourceLang}, SrclangsConfidences: []float64{0.99},
-	}}
-	if langutil.Includes(dt, "t") || len(dt) == 0 {
-		for _, segment := range result.Segments {
-			response.Sentences = append(response.Sentences, translation.Sentence{Orig: segment.Original, Trans: segment.Text, Backend: 1})
-		}
-	}
-	return response
-}
-
 func baiduSourceMatches(response *translation.BatchResult, requested string) bool {
 	requested = baiduLanguage(requested)
 	return requested == "auto" || (response != nil && baiduLanguage(response.SourceLang) == requested)
@@ -309,10 +281,6 @@ func baiduSign(appID, query, salt, appKey string) string {
 
 // GetName 返回服务名称，参数: 无，返回: 服务名称
 func (b *BaiduTranslator) GetName() string { return "Baidu" }
-
-func (*BaiduTranslator) NormalizeSingleResponse(response *translation.Response, original string) (*translation.Response, error) {
-	return translation.NormalizeSingleResponse(response, original)
-}
 
 // IsAvailable 检查百度配置是否可用，参数: 无，返回: 配置是否可用
 func (b *BaiduTranslator) IsAvailable() bool {

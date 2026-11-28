@@ -8,7 +8,6 @@ import (
 	"github.com/obscuraLSQ/translate-services/internal/cache"
 	"github.com/obscuraLSQ/translate-services/internal/config"
 	"github.com/obscuraLSQ/translate-services/internal/provider/baidu"
-	"github.com/obscuraLSQ/translate-services/internal/provider/deeplx"
 	"github.com/obscuraLSQ/translate-services/internal/translation"
 )
 
@@ -21,12 +20,12 @@ type ownedCache struct {
 func (c *ownedCache) Close() error { c.closes++; return c.err }
 
 func TestApplicationSelectsProvidersAndOwnsSharedCache(t *testing.T) {
-	for _, kind := range []string{"deeplx", "baidu", "baidu_llm", "fallback"} {
+	for _, kind := range []string{"baidu", "baidu_llm", "fallback"} {
 		t.Run(kind, func(t *testing.T) {
 			cfg := &config.Config{Translation: config.TranslationConfig{
-				ServiceType: kind, APIKey: "sk-local-test",
-				Baidu:    config.BaiduConfig{AppID: "app", AppKey: "key"},
-				BaiduLLM: config.BaiduLLMConfig{AppID: "app", APIKey: "key", ModelType: "nmt", BaseURL: "https://example.test"},
+				ServiceType: kind,
+				Baidu:       config.BaiduConfig{AppID: "app", AppKey: "key"},
+				BaiduLLM:    config.BaiduLLMConfig{AppID: "app", APIKey: "key", ModelType: "nmt", BaseURL: "https://example.test"},
 			}}
 			if kind == "fallback" {
 				cfg.Translation.ServiceType = "baidu"
@@ -41,10 +40,6 @@ func TestApplicationSelectsProvidersAndOwnsSharedCache(t *testing.T) {
 				t.Fatalf("uncached=%v err=%v opened=%d", uncached, err, opened)
 			}
 			switch kind {
-			case "deeplx":
-				if _, ok := uncached.TranslationService.(*deeplx.GoogleTranslator); !ok {
-					t.Fatalf("provider=%T", uncached.TranslationService)
-				}
 			case "baidu":
 				if _, ok := uncached.TranslationService.(*baidu.BaiduTranslator); !ok {
 					t.Fatalf("provider=%T", uncached.TranslationService)
@@ -110,7 +105,7 @@ func TestApplicationRejectsInvalidSetupBeforeOpeningCache(t *testing.T) {
 		nil,
 		{Translation: config.TranslationConfig{ServiceType: "unknown"}, Cache: config.CacheConfig{Enabled: true}},
 		{Translation: config.TranslationConfig{ServiceType: "baidu"}, Cache: config.CacheConfig{Enabled: true}},
-		{Translation: config.TranslationConfig{ServiceType: "deeplx", APIKey: "sk-local", BaiduFallbackEnabled: true}, Cache: config.CacheConfig{Enabled: true}},
+		{Translation: config.TranslationConfig{ServiceType: "deeplx", BaiduFallbackEnabled: true}, Cache: config.CacheConfig{Enabled: true}},
 		{Translation: config.TranslationConfig{ServiceType: "baidu", Baidu: config.BaiduConfig{AppID: "app", AppKey: "key"}, BaiduFallbackEnabled: true}, Cache: config.CacheConfig{Enabled: true}},
 	} {
 		services, err := newServices(cfg, nil, func(config.CacheConfig) (cache.Cache, error) {
@@ -141,7 +136,7 @@ func TestApplicationFallbackDecoratesEachTierOnce(t *testing.T) {
 		}
 	}
 	// Quota failure at every tier must return an error; construction does not translate.
-	_, err = chain.Translate(context.Background(), "hello", "en", "zh", []string{"t"})
+	_, err = chain.TranslateBatch(context.Background(), []string{"hello"}, "en", "zh", "")
 	if err == nil || primary.calls != 1 || nmt.calls != 1 || llm.calls != 1 {
 		t.Fatalf("err=%v calls=%d/%d/%d", err, primary.calls, nmt.calls, llm.calls)
 	}

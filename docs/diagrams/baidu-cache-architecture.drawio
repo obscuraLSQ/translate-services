@@ -1,62 +1,60 @@
 <mxfile host="localhost" pages="2">
   <diagram id="jnei865i-zw7o" name="请求链路与缓存边界">
-    <mxGraphModel dx="963" dy="674" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="827" pageHeight="1169" math="0" shadow="0">
+    <mxGraphModel dx="1166" dy="714" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="827" pageHeight="1169" math="0" shadow="0">
       <root>
-        <mxCell id="0" />
-        <mxCell id="1" parent="0" />
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
         <mxCell id="2" parent="1" style="text;fontSize=21;fontStyle=1;align=center;whiteSpace=wrap;html=1;" value="缓存边界：请求去重 + Redis 已完成译文" vertex="1">
-          <mxGeometry height="40" width="730" x="40" y="25" as="geometry" />
+          <mxGeometry height="40" width="730" x="40" y="25" as="geometry"/>
         </mxCell>
         <mxCell id="3" parent="1" style="swimlane;startSize=30;fillColor=#f5f7fa;strokeColor=#8b9aab;fontSize=14;whiteSpace=wrap;html=1;" value="翻译服务进程（每天退出后，进程内状态释放）" vertex="1">
-          <mxGeometry height="400" width="510" x="40" y="95" as="geometry" />
+          <mxGeometry height="400" width="510" x="40" y="95" as="geometry"/>
         </mxCell>
-        <mxCell id="4" parent="1" style="rounded=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=13;whiteSpace=wrap;html=1;" value="HTTP 入口&lt;br&gt;Google 单条 / KISS 批量" vertex="1">
-          <mxGeometry height="55" width="210" x="65" y="150" as="geometry" />
-        </mxCell>
+        <mxCell id="4" value="HTTP 入口&lt;br&gt;IDEA / KISS → 中立批量" style="rounded=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=13;whiteSpace=wrap;html=1;" vertex="1" parent="1"><mxGeometry x="65" y="150" width="210" height="55" as="geometry"/></mxCell>
         <mxCell id="5" parent="1" style="rounded=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=13;whiteSpace=wrap;html=1;" value="选择翻译层&lt;br&gt;text → nmt → llm（启用降级时）" vertex="1">
-          <mxGeometry height="65" width="210" x="65" y="245" as="geometry" />
+          <mxGeometry height="65" width="210" x="65" y="245" as="geometry"/>
         </mxCell>
         <mxCell id="6" parent="1" style="rounded=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;whiteSpace=wrap;html=1;" value="可选 Redis 包装器&lt;br&gt;相同请求合并查询 / 翻译&lt;br&gt;结果立即广播、独立副本&lt;br&gt;写入结束后删除记录" vertex="1">
-          <mxGeometry height="105" width="190" x="330" y="225" as="geometry" />
+          <mxGeometry height="105" width="190" x="330" y="225" as="geometry"/>
         </mxCell>
         <mxCell id="7" parent="1" style="rounded=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=12;whiteSpace=wrap;html=1;" value="百度适配器：flights Map&lt;br&gt;beginFlight：新建 / 等待&lt;br&gt;finishFlight：广播并删除" vertex="1">
-          <mxGeometry height="80" width="190" x="330" y="385" as="geometry" />
+          <mxGeometry height="80" width="190" x="330" y="385" as="geometry"/>
         </mxCell>
         <mxCell id="8" parent="1" style="rounded=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=13;whiteSpace=wrap;html=1;" value="返回译文或错误&lt;br&gt;批量结果先校验数量 / 非空" vertex="1">
-          <mxGeometry height="80" width="210" x="65" y="385" as="geometry" />
+          <mxGeometry height="80" width="210" x="65" y="385" as="geometry"/>
         </mxCell>
         <mxCell id="9" parent="1" style="shape=cylinder3;boundedLbl=1;backgroundOutline=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=13;whiteSpace=wrap;html=1;" value="独立 Redis 服务&lt;br&gt;保存已完成译文&lt;br&gt;默认 TTL：72 小时" vertex="1">
-          <mxGeometry height="100" width="170" x="600" y="225" as="geometry" />
+          <mxGeometry height="100" width="170" x="600" y="225" as="geometry"/>
         </mxCell>
         <mxCell id="10" parent="1" style="rounded=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=13;whiteSpace=wrap;html=1;" value="百度翻译 API&lt;br&gt;text / nmt / llm" vertex="1">
-          <mxGeometry height="80" width="170" x="600" y="385" as="geometry" />
+          <mxGeometry height="80" width="170" x="600" y="385" as="geometry"/>
         </mxCell>
         <mxCell id="11" parent="1" style="rounded=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=12;whiteSpace=wrap;html=1;" value="月度探测和缓存关闭时直接走适配器；各降级层结构相同。&lt;br&gt;包装器写入期间复用就绪译文，封住异步 SET 窗口；两种 flights 都无历史译文 TTL。" vertex="1">
-          <mxGeometry height="55" width="705" x="65" y="525" as="geometry" />
+          <mxGeometry height="55" width="705" x="65" y="525" as="geometry"/>
         </mxCell>
         <mxCell id="12" edge="1" parent="1" source="4" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#4d4d4d;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;entryX=0.5;entryY=0;html=1;" target="5">
-          <mxGeometry relative="1" as="geometry" />
+          <mxGeometry relative="1" as="geometry"/>
         </mxCell>
         <mxCell id="13" edge="1" parent="1" source="5" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#4d4d4d;labelBackgroundColor=#ffffff;exitX=1;exitY=0.5;entryX=0;entryY=0.5;html=1;" target="6" value="当前层">
-          <mxGeometry relative="1" as="geometry" />
+          <mxGeometry relative="1" as="geometry"/>
         </mxCell>
         <mxCell id="14" edge="1" parent="1" source="6" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#4d4d4d;labelBackgroundColor=#ffffff;startArrow=classic;exitX=1;exitY=0.5;entryX=0;entryY=0.5;html=1;" target="9" value="读 / 写">
-          <mxGeometry relative="1" as="geometry" />
+          <mxGeometry relative="1" as="geometry"/>
         </mxCell>
         <mxCell id="15" edge="1" parent="1" source="6" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#4d4d4d;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;entryX=0.5;entryY=0;html=1;" target="7" value="未命中">
-          <mxGeometry relative="1" as="geometry" />
+          <mxGeometry relative="1" as="geometry"/>
         </mxCell>
         <mxCell id="16" edge="1" parent="1" source="7" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#4d4d4d;labelBackgroundColor=#ffffff;startArrow=classic;exitX=1;exitY=0.5;entryX=0;entryY=0.5;html=1;" target="10" value="调用 / 响应">
-          <mxGeometry relative="1" as="geometry" />
+          <mxGeometry relative="1" as="geometry"/>
         </mxCell>
         <mxCell id="17" edge="1" parent="1" source="7" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#4d4d4d;labelBackgroundColor=#ffffff;exitX=0;exitY=0.65;entryX=1;entryY=0.65;html=1;" target="8" value="返回">
-          <mxGeometry relative="1" as="geometry" />
+          <mxGeometry relative="1" as="geometry"/>
         </mxCell>
         <mxCell id="18" edge="1" parent="1" source="6" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#4d4d4d;labelBackgroundColor=#ffffff;exitX=0;exitY=0.8;entryX=1;entryY=0.2;html=1;" target="8" value="复用">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="300" y="309" />
-              <mxPoint x="300" y="401" />
+              <mxPoint x="300" y="309"/>
+              <mxPoint x="300" y="401"/>
             </Array>
           </mxGeometry>
         </mxCell>
@@ -66,70 +64,70 @@
   <diagram id="nne6vnyr-j7nw" name="生命周期与内存处理">
     <mxGraphModel dx="963" dy="674" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="827" pageHeight="1169" math="0" shadow="0">
       <root>
-        <mxCell id="0" />
-        <mxCell id="1" parent="0" />
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
         <mxCell id="2" parent="1" style="text;fontSize=21;fontStyle=1;align=center;whiteSpace=wrap;html=1;" value="生命周期与内存：分别判断，分别处理" vertex="1">
-          <mxGeometry height="40" width="720" x="40" y="25" as="geometry" />
+          <mxGeometry height="40" width="720" x="40" y="25" as="geometry"/>
         </mxCell>
         <mxCell id="3" parent="1" style="text;fontSize=16;fontStyle=1;align=center;whiteSpace=wrap;html=1;" value="适配器 flights" vertex="1">
-          <mxGeometry height="30" width="220" x="40" y="85" as="geometry" />
+          <mxGeometry height="30" width="220" x="40" y="85" as="geometry"/>
         </mxCell>
         <mxCell id="4" parent="1" style="text;fontSize=16;fontStyle=1;align=center;whiteSpace=wrap;html=1;" value="Redis 译文缓存" vertex="1">
-          <mxGeometry height="30" width="220" x="540" y="85" as="geometry" />
+          <mxGeometry height="30" width="220" x="540" y="85" as="geometry"/>
         </mxCell>
         <mxCell id="5" parent="1" style="rounded=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=12;whiteSpace=wrap;html=1;" value="beginFlight&lt;br&gt;登记上游调用 / 等待" vertex="1">
-          <mxGeometry height="70" width="220" x="40" y="145" as="geometry" />
+          <mxGeometry height="70" width="220" x="40" y="145" as="geometry"/>
         </mxCell>
         <mxCell id="6" parent="1" style="rounded=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=12;whiteSpace=wrap;html=1;" value="正常成功或返回错误&lt;br&gt;保存结果、广播全部等待者&lt;br&gt;删除适配器记录" vertex="1">
-          <mxGeometry height="70" width="220" x="40" y="255" as="geometry" />
+          <mxGeometry height="70" width="220" x="40" y="255" as="geometry"/>
         </mxCell>
         <mxCell id="7" parent="1" style="rounded=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=12;whiteSpace=wrap;html=1;" value="仅覆盖进行中的调用&lt;br&gt;关闭 Redis 也保留此机制" vertex="1">
-          <mxGeometry height="70" width="220" x="40" y="365" as="geometry" />
+          <mxGeometry height="70" width="220" x="40" y="365" as="geometry"/>
         </mxCell>
         <mxCell id="8" parent="1" style="rounded=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;whiteSpace=wrap;html=1;" value="成功结果异步 SET + TTL&lt;br&gt;默认保存 72 小时" vertex="1">
-          <mxGeometry height="70" width="220" x="540" y="145" as="geometry" />
+          <mxGeometry height="70" width="220" x="540" y="145" as="geometry"/>
         </mxCell>
         <mxCell id="9" parent="1" style="rounded=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;whiteSpace=wrap;html=1;" value="后续请求读取有效译文&lt;br&gt;服务退出只关闭连接" vertex="1">
-          <mxGeometry height="70" width="220" x="540" y="255" as="geometry" />
+          <mxGeometry height="70" width="220" x="540" y="255" as="geometry"/>
         </mxCell>
         <mxCell id="10" parent="1" style="rounded=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;whiteSpace=wrap;html=1;" value="Redis 管理过期&lt;br&gt;重启保留取决于其持久化配置" vertex="1">
-          <mxGeometry height="70" width="220" x="540" y="365" as="geometry" />
+          <mxGeometry height="70" width="220" x="540" y="365" as="geometry"/>
         </mxCell>
         <mxCell id="11" parent="1" style="rounded=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=12;whiteSpace=wrap;html=1;" value="进程内记录随调用 / 写入结束主动删除，无需 TTL 扫描或 LRU。&lt;br&gt;内存随并发、排队、待写入规模变化；退出进程全部释放。&lt;br&gt;每个调用方获得独立副本，避免相互修改或影响缓存写入。" vertex="1">
-          <mxGeometry height="80" width="470" x="40" y="480" as="geometry" />
+          <mxGeometry height="80" width="470" x="40" y="480" as="geometry"/>
         </mxCell>
         <mxCell id="12" parent="1" style="rounded=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=12;whiteSpace=wrap;html=1;" value="历史译文保留由 Redis 负责&lt;br&gt;TTL 限时，容量限制属部署配置&lt;br&gt;本次未调整配置" vertex="1">
-          <mxGeometry height="80" width="220" x="540" y="480" as="geometry" />
+          <mxGeometry height="80" width="220" x="540" y="480" as="geometry"/>
         </mxCell>
         <mxCell id="13" edge="1" parent="1" source="5" style="edgeStyle=orthogonalEdgeStyle;exitX=0.5;exitY=1;entryX=0.5;entryY=0;labelBackgroundColor=#ffffff;html=1;" target="6">
-          <mxGeometry relative="1" as="geometry" />
+          <mxGeometry relative="1" as="geometry"/>
         </mxCell>
         <mxCell id="14" edge="1" parent="1" source="6" style="edgeStyle=orthogonalEdgeStyle;exitX=0.5;exitY=1;entryX=0.5;entryY=0;labelBackgroundColor=#ffffff;html=1;" target="7">
-          <mxGeometry relative="1" as="geometry" />
+          <mxGeometry relative="1" as="geometry"/>
         </mxCell>
         <mxCell id="15" edge="1" parent="1" source="8" style="edgeStyle=orthogonalEdgeStyle;exitX=0.5;exitY=1;entryX=0.5;entryY=0;labelBackgroundColor=#ffffff;html=1;" target="9">
-          <mxGeometry relative="1" as="geometry" />
+          <mxGeometry relative="1" as="geometry"/>
         </mxCell>
         <mxCell id="16" edge="1" parent="1" source="9" style="edgeStyle=orthogonalEdgeStyle;exitX=0.5;exitY=1;entryX=0.5;entryY=0;labelBackgroundColor=#ffffff;html=1;" target="10">
-          <mxGeometry relative="1" as="geometry" />
+          <mxGeometry relative="1" as="geometry"/>
         </mxCell>
         <mxCell id="17" parent="1" style="text;fontSize=16;fontStyle=1;align=center;whiteSpace=wrap;html=1;" value="Redis 包装器 flights" vertex="1">
-          <mxGeometry height="30" width="220" x="290" y="85" as="geometry" />
+          <mxGeometry height="30" width="220" x="290" y="85" as="geometry"/>
         </mxCell>
         <mxCell id="18" parent="1" style="rounded=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;whiteSpace=wrap;html=1;" value="首次请求登记&lt;br&gt;合并相同查询 / 翻译" vertex="1">
-          <mxGeometry height="70" width="220" x="290" y="145" as="geometry" />
+          <mxGeometry height="70" width="220" x="290" y="145" as="geometry"/>
         </mxCell>
         <mxCell id="19" parent="1" style="rounded=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;whiteSpace=wrap;html=1;" value="结果立即广播并返回&lt;br&gt;SET 期间保留就绪结果&lt;br&gt;新请求直接复用" vertex="1">
-          <mxGeometry height="70" width="220" x="290" y="255" as="geometry" />
+          <mxGeometry height="70" width="220" x="290" y="255" as="geometry"/>
         </mxCell>
         <mxCell id="20" parent="1" style="rounded=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;whiteSpace=wrap;html=1;" value="写入成功 / 失败 / 超时&lt;br&gt;删除包装器记录&lt;br&gt;不保存历史译文" vertex="1">
-          <mxGeometry height="70" width="220" x="290" y="365" as="geometry" />
+          <mxGeometry height="70" width="220" x="290" y="365" as="geometry"/>
         </mxCell>
         <mxCell id="21" edge="1" parent="1" source="18" style="edgeStyle=orthogonalEdgeStyle;exitX=0.5;exitY=1;entryX=0.5;entryY=0;labelBackgroundColor=#ffffff;html=1;" target="19">
-          <mxGeometry relative="1" as="geometry" />
+          <mxGeometry relative="1" as="geometry"/>
         </mxCell>
         <mxCell id="22" edge="1" parent="1" source="19" style="edgeStyle=orthogonalEdgeStyle;exitX=0.5;exitY=1;entryX=0.5;entryY=0;labelBackgroundColor=#ffffff;html=1;" target="20">
-          <mxGeometry relative="1" as="geometry" />
+          <mxGeometry relative="1" as="geometry"/>
         </mxCell>
       </root>
     </mxGraphModel>
